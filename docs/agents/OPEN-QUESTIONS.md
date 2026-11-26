@@ -14,10 +14,10 @@
 - Q-003 · Cine și cum introduce/actualizează rețetele și stocul de ingrediente în sistem? · _answered_
 - Q-004 · Care este fluxul exact pentru rezervările de mese? · _answered_
 - Q-005 · Cum se realizează imprimarea fiscală dincolo de PDF-ul generat de server? · _answered_
-- Q-006 · Care sunt data interviului, numele localului/persoanei intervievate, rolul și acordul acesteia pentru INTERVIEW.md?
-- Q-007 · Care este regula exactă de Happy Hour / promoții „2+1” și cum funcționează non-cumularea promoțiilor?
-- Q-008 · Cum sunt tratați modificatorii de tip „fără” (ex. fără smântână, fără ardei) asupra prețului și a scăderii din stoc?
-- Q-009 · Care este minutul (durata TTL) de expirare pentru rezervarea ingredientelor la comenzile neconfirmate?
+- Q-006 · Care sunt data interviului, numele localului/persoanei intervievate, rolul și acordul acesteia pentru INTERVIEW.md? · _deferred_
+- Q-007 · Care este regula exactă de Happy Hour / promoții „2+1” și cum funcționează non-cumularea promoțiilor? · _deferred_
+- Q-008 · Cum sunt tratați modificatorii de tip „fără” (ex. fără smântână, fără ardei) asupra prețului și a scăderii din stoc? · _deferred_
+- Q-009 · Care este minutul (durata TTL) de expirare pentru rezervarea ingredientelor la comenzile neconfirmate? · _deferred_
 
 ---
 
@@ -60,21 +60,25 @@
 - **Recorded as:** D-005
 
 ## Q-006 · Care sunt data interviului, numele localului/persoanei intervievate, rolul și acordul acesteia pentru INTERVIEW.md?
-- **Status:** open
+- **Status:** deferred
 - **Blocks:** Completarea metadatelor oficiale din INTERVIEW.md (cerință P02)
 - **Who answers:** User / Client
+- **Reason:** Respinsă/amânată de utilizator la 2026-11-26 — lipsă input uman disponibil; metadatele nu se inventează.
 
 ## Q-007 · Care este regula exactă de Happy Hour / promoții „2+1” și cum funcționează non-cumularea promoțiilor?
-- **Status:** open
+- **Status:** deferred
 - **Blocks:** Completarea INTERVIEW.md și eventuala logică de promoții P02
 - **Who answers:** User / Client
+- **Reason:** Respinsă/amânată de utilizator la 2026-11-26 — lipsă input uman disponibil; scoasă din scope fără implementare presupusă.
 
 ## Q-008 · Cum sunt tratați modificatorii de tip „fără” (ex. fără smântână, fără ardei) asupra prețului și a scăderii din stoc?
-- **Status:** open
+- **Status:** deferred
 - **Blocks:** Completarea INTERVIEW.md și regulile de consum ingrediente P02
 - **Who answers:** User / Client
+- **Reason:** Respinsă/amânată de utilizator la 2026-11-26 — lipsă input uman disponibil; scoasă din scope fără implementare presupusă.
 
 ## Q-009 · Care este minutul (durata TTL) de expirare pentru rezervarea ingredientelor la comenzile neconfirmate?
-- **Status:** open
+- **Status:** deferred
 - **Blocks:** Completarea INTERVIEW.md și politica de expirare rezervare stoc P02
 - **Who answers:** User / Client
+- **Reason:** Respinsă/amânată de utilizator la 2026-11-26 — lipsă input uman disponibil; scoasă din scope fără implementare presupusă.
