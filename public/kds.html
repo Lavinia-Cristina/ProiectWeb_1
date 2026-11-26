@@ -179,6 +179,16 @@
       color: var(--color-primary);
       margin-top: 2px;
     }
+    .omit-tag {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--color-warning);
+      background: var(--color-surface-subtle);
+      padding: 2px 6px;
+      border-radius: var(--radius-sm);
+      display: inline-block;
+      margin-top: 3px;
+    }
     .card-actions {
       padding: var(--space-sm) var(--space-md);
       background: var(--color-surface-subtle);
@@ -384,6 +394,9 @@
 
         // Articole comandate
         const itemsHtml = ord.items.map(it => {
+          const omitStr = (it.omitted_ingredients && it.omitted_ingredients.length > 0)
+            ? `<div class="omit-tag">🚫 Fără: ${it.omitted_ingredients.map(o => escapeHtml(o.name)).join(', ')}</div>`
+            : '';
           const extrasStr = (it.extras && it.extras.length > 0) 
             ? `<div class="extras-tag">+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')}</div>` 
             : '';
@@ -391,6 +404,7 @@
             <div class="order-item-line">
               <div>
                 <div class="dish-title">${Number(it.quantity)}x ${escapeHtml(it.dish_name || it.dish_id)}</div>
+                ${omitStr}
                 ${extrasStr}
               </div>
             </div>

@@ -15,10 +15,12 @@ function seedDatabase(dbPath) {
   // Curățare date existente
   db.exec(`
     DELETE FROM ab_events;
+    DELETE FROM stock_reservations;
     DELETE FROM resource_slots;
     DELETE FROM order_items;
     DELETE FROM orders;
     DELETE FROM payments;
+    DELETE FROM offers;
     DELETE FROM dish_extras;
     DELETE FROM recipe_items;
     DELETE FROM dishes;
@@ -203,10 +205,10 @@ function seedDatabase(dbPath) {
     { id: 'diverse_branza', name: 'Brânză suplimentară', category: 'Diverse & Extra', price: 5.00, weight: '50g', allergens: [7], ing: 'branza' }
   ];
 
-  // Inserare rețete
+  // Inserare rețete (ingredientele secundare din rețetele compuse sunt marcate is_removable=1 pentru modificatori "fără")
   const insertRecipe = db.prepare(`
-    INSERT INTO recipe_items (dish_id, ingredient_id, quantity, unit)
-    VALUES (?, ?, ?, ?)
+    INSERT INTO recipe_items (dish_id, ingredient_id, quantity, unit, is_removable)
+    VALUES (?, ?, ?, ?, ?)
   `);
 
   for (const d of dishes) {
@@ -214,18 +216,18 @@ function seedDatabase(dbPath) {
     
     // Legătură cu ingredientul principal
     if (d.id === 'ciorba_burta') {
-      insertRecipe.run(d.id, 'burta_vita', 1, 'porție');
-      insertRecipe.run(d.id, 'smantana', 1, 'cupă');
-      insertRecipe.run(d.id, 'paine', 1, 'coșuleț');
+      insertRecipe.run(d.id, 'burta_vita', 1, 'porție', 0);
+      insertRecipe.run(d.id, 'smantana', 1, 'cupă', 1);
+      insertRecipe.run(d.id, 'paine', 1, 'coșuleț', 1);
     } else if (d.id === 'ciorba_vacuta') {
-      insertRecipe.run(d.id, 'carne_vita', 1, 'porție');
-      insertRecipe.run(d.id, 'mix_legume', 1, 'porție');
-      insertRecipe.run(d.id, 'paine', 1, 'coșuleț');
+      insertRecipe.run(d.id, 'carne_vita', 1, 'porție', 0);
+      insertRecipe.run(d.id, 'mix_legume', 1, 'porție', 1);
+      insertRecipe.run(d.id, 'paine', 1, 'coșuleț', 1);
     } else if (d.id === 'cartofi_branza') {
-      insertRecipe.run(d.id, 'cartofi', 1, 'porție');
-      insertRecipe.run(d.id, 'branza', 1, 'porție');
+      insertRecipe.run(d.id, 'cartofi', 1, 'porție', 0);
+      insertRecipe.run(d.id, 'branza', 1, 'porție', 1);
     } else {
-      insertRecipe.run(d.id, d.ing, 1, 'porție');
+      insertRecipe.run(d.id, d.ing, 1, 'porție', 0);
     }
   }
 
@@ -247,6 +249,66 @@ function seedDatabase(dbPath) {
 
   for (const ex of extras) {
     insertExtra.run(ex.id, ex.name, ex.ingredient_id, ex.quantity, ex.price);
+  }
+
+  // 5. Inserare Oferte cu Prioritate & Non-cumulare (Happy Hour > 2+1 > Procent pe categorie)
+  const insertOffer = db.prepare(`
+    INSERT INTO offers (id, name, type, priority, target_categories, target_dish_ids, discount_percent, start_hour, end_hour, active)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const defaultOffers = [
+    {
+      id: 'offer_happy_hour',
+      name: 'Happy Hour (-20% Băuturi & Bere, 14:00–17:00)',
+      type: 'happy_hour',
+      priority: 100,
+      target_categories: ['Băuturi Răcoritoare', 'Bere'],
+      target_dish_ids: [],
+      discount_percent: 20,
+      start_hour: 14,
+      end_hour: 17,
+      active: 1
+    },
+    {
+      id: 'offer_2plus1',
+      name: 'Ofertă 2+1 (Mititei & Bere)',
+      type: 'two_plus_one',
+      priority: 60,
+      target_categories: ['Bere'],
+      target_dish_ids: ['mititei'],
+      discount_percent: 0,
+      start_hour: null,
+      end_hour: null,
+      active: 1
+    },
+    {
+      id: 'offer_category_desert',
+      name: 'Promoție Desert (-15%)',
+      type: 'category_percent',
+      priority: 30,
+      target_categories: ['Desert'],
+      target_dish_ids: [],
+      discount_percent: 15,
+      start_hour: null,
+      end_hour: null,
+      active: 1
+    }
+  ];
+
+  for (const off of defaultOffers) {
+    insertOffer.run(
+      off.id,
+      off.name,
+      off.type,
+      off.priority,
+      JSON.stringify(off.target_categories),
+      JSON.stringify(off.target_dish_ids),
+      off.discount_percent,
+      off.start_hour,
+      off.end_hour,
+      off.active
+    );
   }
 
   console.log(`✓ Seeding finalizat: 12 mese, ${ingredients.length} ingrediente, ${dishes.length} preparate, ${extras.length} extra-uri din meniul real Kon Tiki.`);

@@ -758,10 +758,16 @@
         const dateStr = new Date(ord.placed_at).toLocaleDateString('ro-RO');
 
         const itemsHtml = (ord.items || []).map(it => {
+          const omitStr = (it.omitted_ingredients && it.omitted_ingredients.length > 0)
+            ? ` <span style="color:var(--color-warning); font-weight:600;">(Fără: ${it.omitted_ingredients.map(o => escapeHtml(o.name)).join(', ')})</span>`
+            : '';
           const extrasStr = (it.extras && it.extras.length > 0)
             ? ` <span style="color:var(--color-text-muted);">(${it.extras.map(e => `+ ${escapeHtml(e.name)}`).join(', ')})</span>`
             : '';
-          return `<div>• <strong>${it.quantity}x</strong> ${escapeHtml(it.dish_name || it.dish_id)}${extrasStr}</div>`;
+          const offerStr = (it.applied_offer && Number(it.discount_amount) > 0)
+            ? ` <span class="badge badge-success" style="font-size:10px;">🏷️ -${Number(it.discount_amount).toFixed(2)} LEI</span>`
+            : '';
+          return `<div>• <strong>${it.quantity}x</strong> ${escapeHtml(it.dish_name || it.dish_id)}${omitStr}${extrasStr}${offerStr}</div>`;
         }).join('');
 
         tr.innerHTML = `

@@ -472,6 +472,15 @@
       <!-- Populat dinamic -->
     </nav>
 
+    <!-- Rezervări Temporare Active (10 min) pentru Masa Curentă -->
+    <section id="pending-reservations-section" style="display:none; margin: var(--space-sm) var(--space-md) 0; padding: var(--space-sm); background: var(--color-surface-subtle); border: 1px solid var(--color-warning); border-radius: var(--radius-md);" aria-label="Rezervări temporare stoc">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px;">
+        <strong style="font-size:13px; color:var(--color-primary);">⏳ Rezervări temporare active (10 min)</strong>
+        <span style="font-size:11px; color:var(--color-text-muted);">Stocul este blocat până la confirmare</span>
+      </div>
+      <div id="pending-reservations-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+    </section>
+
     <!-- Listă Preparate Meniu -->
     <main class="menu-content" id="dishes-container">
       <div style="text-align: center; padding: 24px; color: var(--color-text-muted);">
@@ -610,6 +619,14 @@
           </div>
         </div>
 
+        <!-- Modificatori "Fără" (ingrediente secundare opționale) -->
+        <div id="order-modal-omit-section" style="display:none;">
+          <div style="font-size:12px; font-weight:700; color:var(--color-text-muted); text-transform:uppercase; margin-bottom:8px;">
+            Modificatori „Fără” (nu scade din stoc):
+          </div>
+          <div id="order-modal-omit-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+        </div>
+
         <!-- Opțiuni Extra Disponibile -->
         <div id="order-modal-extras-section">
           <div id="order-extras-heading" style="font-size:12px; font-weight:700; color:var(--color-text-muted); text-transform:uppercase; margin-bottom:8px;">
@@ -638,6 +655,9 @@
           <div id="order-online-card-container" style="display:none;"></div>
         </div>
 
+        <!-- Ofertă aplicată automat pe server (prioritate & non-cumulare) -->
+        <div id="order-modal-offer-banner" style="display:none; padding:8px 10px; border-radius:var(--radius-sm); background:var(--color-surface-subtle); border:1px solid var(--color-accent); font-size:12px; color:var(--color-text);"></div>
+
         <!-- Indicator Masă & Total -->
         <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px dashed var(--color-border); padding-top:var(--space-sm);">
           <div>
@@ -645,16 +665,21 @@
             <div style="font-size:13px; font-weight:700; color:var(--color-primary);" id="order-modal-table-label">Masa 1</div>
           </div>
           <div style="text-align:right;">
-            <div style="font-size:11px; color:var(--color-text-muted);">Total calculat:</div>
+            <div style="font-size:11px; color:var(--color-text-muted);">Total calculat (server):</div>
             <div style="font-size:18px; font-weight:700; color:var(--color-primary);" id="order-modal-total-display">0,00 lei</div>
           </div>
         </div>
       </div>
-      <div style="padding: var(--space-sm) var(--space-md); background:var(--color-surface-subtle); border-top:1px solid var(--color-border); display:flex; justify-content:space-between; gap:8px;">
+      <div style="padding: var(--space-sm) var(--space-md); background:var(--color-surface-subtle); border-top:1px solid var(--color-border); display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap;">
         <button class="btn btn-secondary" onclick="closeOrderModal()" style="font-size:12px;">Anulează</button>
-        <button class="btn btn-primary" id="btn-confirm-place-order" onclick="confirmAndPlaceOrder()" style="font-size:13px; padding:8px 16px;">
-          🚀 Trimite Comanda la Bucătărie
-        </button>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary" id="btn-reserve-order" onclick="confirmAndPlaceOrder(false)" style="font-size:12px; padding:8px 10px; border-color:var(--color-warning);">
+            ⏳ Rezervă stoc (10 min)
+          </button>
+          <button class="btn btn-primary" id="btn-confirm-place-order" onclick="confirmAndPlaceOrder(true)" style="font-size:13px; padding:8px 14px;">
+            🚀 Trimite Comanda la Bucătărie
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -805,8 +830,10 @@
 
     let allMenuData = [];
     let allExtrasData = [];
+    let allOffersData = [];
     let allergensGuide = [];
     let currentCategory = 'all';
+    let currentPendingReservations = [];
 
     async function initClientMenu() {
       await Promise.all([loadAllergens(), loadMenu()]);
@@ -832,7 +859,9 @@
         const data = await res.json();
         if (data.success) {
           allExtrasData = data.extras || [];
-          const nextSignature = data.menu.map(d => `${d.id}:${d.is_available ? 1 : 0}:${d.price}`).join('|');
+          allOffersData = data.offers || [];
+          const nextSignature = data.menu.map(d => `${d.id}:${d.is_available ? 1 : 0}:${d.price}:${d.max_portions}`).join('|')
+            + '::' + allOffersData.map(o => `${o.id}:${o.currently_active ? 1 : 0}`).join(',');
           allMenuData = data.menu;
           if (nextSignature !== lastMenuSignature) {
             lastMenuSignature = nextSignature;
@@ -942,6 +971,13 @@
             ? `<span class="stock-tag"><span>✓</span> Disponibil</span>`
             : `<span class="stock-tag out"><span>✕</span> Indisponibil momentan</span>`;
 
+          const matchingOffer = allOffersData.find(o =>
+            o.currently_active && ((o.target_dish_ids || []).includes(dish.id) || (o.target_categories || []).includes(dish.category))
+          );
+          const offerBadgeHtml = matchingOffer
+            ? `<div style="margin-top:4px;"><span class="badge badge-info" style="font-size:10px;">🏷️ ${escapeHtml(matchingOffer.name)}</span></div>`
+            : '';
+
           const actionBtn = dish.is_available
             ? `<button class="btn btn-secondary" style="padding:5px 12px; font-size:12px;" onclick="openOrderModal(this.dataset.dishId)" data-dish-id="${escapeHtml(dish.id)}">+ Comandă la Masă</button>`
             : `<button class="btn btn-secondary" disabled style="padding:5px 12px; font-size:12px; opacity:0.5;">Stoc epuizat</button>`;
@@ -951,6 +987,7 @@
               <div class="dish-title-group">
                 <h3 class="dish-name">${escapeHtml(dish.name)}</h3>
                 ${weightDisplay ? `<div class="dish-weight-badge">${weightDisplay}</div>` : ''}
+                ${offerBadgeHtml}
               </div>
               <div class="dish-price-box">
                 <div class="dish-price">${escapeHtml(priceStr)}</div>
@@ -1129,6 +1166,29 @@
       if (laterRadio) laterRadio.checked = true;
       toggleOrderOnlineCardFields();
 
+      // Populează modificatorii "fără" (doar dacă preparatul are ingrediente secundare configurate)
+      const omitSection = document.getElementById('order-modal-omit-section');
+      const omitList = document.getElementById('order-modal-omit-list');
+      omitList.innerHTML = '';
+      const removable = dish.removable_ingredients || [];
+      if (removable.length === 0) {
+        omitSection.style.display = 'none';
+      } else {
+        omitSection.style.display = 'block';
+        removable.forEach(ing => {
+          const label = document.createElement('label');
+          label.className = 'extra-option-card';
+          label.innerHTML = `
+            <div style="display:flex; align-items:center; gap:8px;">
+              <input type="checkbox" value="${escapeHtml(ing.ingredient_id)}" onchange="updateOrderModalTotal()" style="cursor:pointer; width:16px; height:16px;">
+              <span>Fără ${escapeHtml(ing.name)}</span>
+            </div>
+            <span style="font-size:11px; color:var(--color-text-muted);">Nu consumă stoc</span>
+          `;
+          omitList.appendChild(label);
+        });
+      }
+
       // Populează opțiuni extra disponibile (dacă preparatul nu este el însuși un produs extra)
       const isExtraDish = dish.category === 'Diverse & Extra' || dish.id.startsWith('diverse_') || dish.id.startsWith('extra_');
       const extrasContainer = document.getElementById('order-modal-extras-list');
@@ -1195,20 +1255,61 @@
       updateOrderModalTotal();
     }
 
-    function updateOrderModalTotal() {
+    let previewSeq = 0;
+    async function updateOrderModalTotal() {
       if (!currentOrderingDish) return;
+      const selectedExtras = [];
       let extrasSum = 0;
       document.querySelectorAll('#order-modal-extras-list input:checked').forEach(chk => {
+        selectedExtras.push(chk.value);
         extrasSum += parseFloat(chk.dataset.price || '0');
       });
-      const total = (currentOrderingDish.price + extrasSum) * currentOrderQty;
-      document.getElementById('order-modal-total-display').textContent = `${total.toFixed(2).replace('.', ',')} lei`;
+      const selectedOmit = [];
+      document.querySelectorAll('#order-modal-omit-list input:checked').forEach(chk => {
+        selectedOmit.push(chk.value);
+      });
+
+      const fallbackTotal = (currentOrderingDish.price + extrasSum) * currentOrderQty;
+      document.getElementById('order-modal-total-display').textContent = `${fallbackTotal.toFixed(2).replace('.', ',')} lei`;
+
+      const seq = ++previewSeq;
+      const offerBanner = document.getElementById('order-modal-offer-banner');
+      try {
+        const res = await fetch('/api/orders/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: [{
+              dish_id: currentOrderingDish.id,
+              quantity: currentOrderQty,
+              extras: selectedExtras,
+              omit_ingredients: selectedOmit
+            }]
+          })
+        });
+        const data = await res.json();
+        if (seq !== previewSeq || !data.success || !data.preview) return;
+
+        const p = data.preview;
+        document.getElementById('order-modal-total-display').textContent = `${Number(p.total_price).toFixed(2).replace('.', ',')} lei`;
+        const itemPreview = (p.items && p.items[0]) || {};
+        if (itemPreview.applied_offer && Number(p.discount_total) > 0) {
+          const skippedInfo = (itemPreview.skipped_offers && itemPreview.skipped_offers.length > 0)
+            ? ` <span style="color:var(--color-text-muted);">(Prioritate față de: ${itemPreview.skipped_offers.map(s => escapeHtml(s.name)).join(', ')} — fără cumulare)</span>`
+            : '';
+          offerBanner.style.display = 'block';
+          offerBanner.innerHTML = `🏷️ <strong>${escapeHtml(itemPreview.applied_offer.name)}</strong>: <span style="color:var(--color-success); font-weight:700;">-${Number(p.discount_total).toFixed(2).replace('.', ',')} lei</span>${skippedInfo}`;
+        } else {
+          offerBanner.style.display = 'none';
+          offerBanner.innerHTML = '';
+        }
+      } catch {}
     }
 
-    async function confirmAndPlaceOrder() {
+    async function confirmAndPlaceOrder(confirmNow = true) {
       if (!currentOrderingDish) return;
 
-      const payOnline = getSelectedOrderPayMode() === 'online';
+      const payOnline = confirmNow && getSelectedOrderPayMode() === 'online';
       if (payOnline) {
         const cardCheck = validateOnlineCardFields('order');
         if (!cardCheck.valid) {
@@ -1221,15 +1322,21 @@
       document.querySelectorAll('#order-modal-extras-list input:checked').forEach(chk => {
         selectedExtras.push(chk.value);
       });
+      const selectedOmit = [];
+      document.querySelectorAll('#order-modal-omit-list input:checked').forEach(chk => {
+        selectedOmit.push(chk.value);
+      });
 
       try {
         const payload = {
           table_number: tableNumber,
+          confirm: Boolean(confirmNow),
           pay_online: payOnline,
           items: [{
             dish_id: currentOrderingDish.id,
             quantity: currentOrderQty,
-            extras: selectedExtras
+            extras: selectedExtras,
+            omit_ingredients: selectedOmit
           }]
         };
 
@@ -1240,7 +1347,7 @@
         });
         const data = await res.json();
         if (data.success) {
-          if (currentOrderHasExtras && selectedExtras.length > 0) {
+          if (confirmNow && currentOrderHasExtras && selectedExtras.length > 0) {
             await trackAbEvent('conversion', {
               dish_id: currentOrderingDish.id,
               extras_count: selectedExtras.length,
@@ -1248,8 +1355,11 @@
             });
           }
           closeOrderModal();
+          scheduleMenuReload();
           scheduleTableUnpaidReload();
-          if (payOnline) {
+          if (!confirmNow) {
+            showToast(`⏳ Stoc rezervat 10 minute pentru Masa ${tableNumber}! Confirmați comanda înainte de expirare.`, 'info');
+          } else if (payOnline) {
             showOnlinePaymentSuccessModal({
               message: `Comanda pentru <strong>Masa ${tableNumber}</strong> (${Number(data.order.total_price).toFixed(2).replace('.', ',')} lei) a fost <strong>achitată online</strong> și trimisă la bucătărie.`,
               pdf_url: data.order.pdf_url
@@ -1268,10 +1378,104 @@
       }
     }
 
+    function renderPendingReservations() {
+      const section = document.getElementById('pending-reservations-section');
+      const list = document.getElementById('pending-reservations-list');
+      if (!section || !list) return;
+
+      const now = Date.now();
+      const active = currentPendingReservations.filter(r => r.reservation_expires_at && r.reservation_expires_at > now);
+      if (active.length === 0) {
+        section.style.display = 'none';
+        list.innerHTML = '';
+        return;
+      }
+
+      section.style.display = 'block';
+      list.innerHTML = active.map(resv => {
+        const remSec = Math.max(0, Math.floor((resv.reservation_expires_at - now) / 1000));
+        const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+        const ss = String(remSec % 60).padStart(2, '0');
+        const itemsHtml = (resv.items || []).map(it => {
+          const omit = (it.omitted_ingredients && it.omitted_ingredients.length > 0)
+            ? ` (Fără: ${it.omitted_ingredients.map(o => escapeHtml(o.name)).join(', ')})`
+            : '';
+          const ex = (it.extras && it.extras.length > 0)
+            ? ` (+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')})`
+            : '';
+          return `${it.quantity}x ${escapeHtml(it.dish_name || it.dish_id)}${omit}${ex}`;
+        }).join(', ');
+        return `
+          <div style="background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-sm); padding:8px 10px; display:flex; flex-direction:column; gap:6px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px;">
+              <span><strong>Rezervare #${escapeHtml(resv.id.slice(-6))}</strong> · ${Number(resv.total_price).toFixed(2).replace('.', ',')} lei</span>
+              <span class="badge badge-warning" data-resv-timer="${escapeHtml(resv.id)}">⏱ ${mm}:${ss}</span>
+            </div>
+            <div style="font-size:11px; color:var(--color-text-muted);">${itemsHtml}</div>
+            <div style="display:flex; gap:6px; justify-content:flex-end;">
+              <button type="button" class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="cancelPendingReservation('${escapeHtml(resv.id)}')">✕ Anulează</button>
+              <button type="button" class="btn btn-primary" style="padding:4px 12px; font-size:11px;" onclick="confirmPendingReservation('${escapeHtml(resv.id)}')">✓ Confirmă la Bucătărie</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function confirmPendingReservation(orderId) {
+      try {
+        const res = await fetch(`/api/orders/${orderId}/confirm`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pay_online: false })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast(`✓ Rezervarea a fost confirmată și trimisă la bucătărie!`, 'success');
+          scheduleTableUnpaidReload();
+          scheduleMenuReload();
+        } else {
+          showToast(data.error || 'Nu s-a putut confirma rezervarea.', 'error');
+          scheduleTableUnpaidReload();
+          scheduleMenuReload();
+        }
+      } catch {
+        showToast('Eroare de rețea la confirmarea rezervării.', 'error');
+      }
+    }
+
+    async function cancelPendingReservation(orderId) {
+      try {
+        const res = await fetch(`/api/orders/${orderId}/cancel`, { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+          showToast('Rezervarea a fost anulată și stocul a fost eliberat.', 'info');
+          scheduleTableUnpaidReload();
+          scheduleMenuReload();
+        } else {
+          showToast(data.error || 'Nu s-a putut anula rezervarea.', 'error');
+        }
+      } catch {
+        showToast('Eroare de rețea la anularea rezervării.', 'error');
+      }
+    }
+
+    setInterval(() => {
+      if (currentPendingReservations.length > 0) {
+        const hadExpired = currentPendingReservations.some(r => r.reservation_expires_at <= Date.now());
+        renderPendingReservations();
+        if (hadExpired) {
+          scheduleTableUnpaidReload();
+          scheduleMenuReload();
+        }
+      }
+    }, 1000);
+
     async function loadTableUnpaidSummary() {
       try {
         const res = await fetch(`/api/orders/table/${tableNumber}`);
         const data = await res.json();
+        currentPendingReservations = (data.success && Array.isArray(data.pending_reservations)) ? data.pending_reservations : [];
+        renderPendingReservations();
         const btn = document.getElementById('footer-pay-online-btn');
         if (!btn) return;
         if (data.success && data.unpaid_orders && data.unpaid_orders.length > 0) {
@@ -1366,7 +1570,14 @@
     initClientMenu();
     loadTableUnpaidSummary();
 
-    sseClient.on('stock:update', scheduleMenuReload);
+    sseClient.on('stock:update', () => {
+      scheduleMenuReload();
+      scheduleTableUnpaidReload();
+    });
+    sseClient.on('reservation:expired', () => {
+      scheduleMenuReload();
+      scheduleTableUnpaidReload();
+    });
     sseClient.on('order:new', (ord) => {
       if (!ord || ord.table_number === tableNumber) {
         scheduleTableUnpaidReload();

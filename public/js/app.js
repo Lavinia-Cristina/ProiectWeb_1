@@ -88,7 +88,7 @@ class KonTikiSSE {
     };
 
     // Înregistrare evenimente uzuale
-    const eventTypes = ['connected', 'order:new', 'order:status', 'table:status', 'stock:update', 'payment:done', 'system:reset', 'client:table_selected', 'ab:event'];
+    const eventTypes = ['connected', 'order:new', 'order:status', 'table:status', 'stock:update', 'payment:done', 'system:reset', 'client:table_selected', 'ab:event', 'reservation:expired'];
     for (const type of eventTypes) {
       this.eventSource.addEventListener(type, (e) => {
         try {

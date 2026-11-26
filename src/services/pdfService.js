@@ -102,10 +102,25 @@ class PDFService {
             doc.text(sanitizeText(`${it.quantity}x ${it.dish_name || it.name || it.dish_id}`));
             doc.font(fontRegular).fontSize(8);
 
+            // Modificatori "fără" afișați sub preparat
+            if (it.omitted_ingredients && it.omitted_ingredients.length > 0) {
+              const omitText = it.omitted_ingredients.map(o => `Fără ${sanitizeText(o.name)}`).join(', ');
+              doc.fontSize(7).fillColor('#555555').text(`   ${omitText}`);
+              doc.fontSize(8).fillColor('#000000');
+            }
+
             // Extras afișate sub preparat
             if (it.extras && it.extras.length > 0) {
               const extrasText = it.extras.map(e => `+ ${sanitizeText(e.name)}`).join(', ');
               doc.fontSize(7).fillColor('#555555').text(`   ${extrasText}`);
+              doc.fontSize(8).fillColor('#000000');
+            }
+
+            // Ofertă și reducere aplicată pe server
+            if (it.applied_offer && Number(it.discount_amount) > 0) {
+              doc.fontSize(7).fillColor('#2d6a4f').text(
+                sanitizeText(`   Ofertă: ${it.applied_offer.name} (-${Number(it.discount_amount).toFixed(2)} LEI)`)
+              );
               doc.fontSize(8).fillColor('#000000');
             }
 

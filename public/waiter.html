@@ -236,6 +236,11 @@
           </div>
         </div>
 
+        <div class="form-group" id="omit-form-group" style="display:none;">
+          <div class="form-label">Modificatori „Fără” (nu consumă stoc):</div>
+          <div class="extras-selector" id="omit-container"></div>
+        </div>
+
         <div class="form-group" id="extras-form-group">
           <div class="form-label">Opțiuni Extra Disponibile (consumă stoc):</div>
           <div class="extras-selector" id="extras-container">
@@ -264,14 +269,21 @@
             </tbody>
           </table>
 
+          <div id="draft-offer-banner" style="display:none; margin-top:8px; padding:6px 10px; border-radius:var(--radius-sm); background:var(--color-surface-subtle); border:1px solid var(--color-accent); font-size:12px;"></div>
+
           <div style="display: flex; justify-content: space-between; align-items: center; margin-top: var(--space-sm); font-size: 16px; font-weight: 700;">
             <span>Subtotal autoritar server:</span>
             <span id="draft-total-display" style="color:var(--color-primary);">0,00 lei</span>
           </div>
 
-          <button class="btn btn-primary" style="width: 100%; margin-top: var(--space-md); padding: 12px;" onclick="submitOrderToKitchen()">
-            🚀 Trimite Instant Comanda la Bucătărie
-          </button>
+          <div style="display:flex; gap:8px; margin-top: var(--space-md); flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" style="flex:1; padding: 12px; border-color:var(--color-warning);" onclick="submitOrderToKitchen(false)">
+              ⏳ Rezervă Stoc (10 min)
+            </button>
+            <button class="btn btn-primary" style="flex:1.4; padding: 12px;" onclick="submitOrderToKitchen(true)">
+              🚀 Trimite Instant Comanda la Bucătărie
+            </button>
+          </div>
         </div>
       </div>
 
@@ -491,6 +503,28 @@
         document.getElementById('dish-price-display').textContent = `${Number(dish.price).toFixed(2).replace('.', ',')} lei`;
         document.getElementById('dish-weight-display').textContent = dish.weight ? `⚖️ Gramaj: ${dish.weight}` : '';
 
+        // Populează modificatorii "fără" disponibili pentru preparatul selectat
+        const omitGroup = document.getElementById('omit-form-group');
+        const omitContainer = document.getElementById('omit-container');
+        const removable = dish.removable_ingredients || [];
+        if (omitGroup && omitContainer) {
+          omitContainer.innerHTML = '';
+          if (removable.length === 0) {
+            omitGroup.style.display = 'none';
+          } else {
+            omitGroup.style.display = 'flex';
+            for (const ing of removable) {
+              const label = document.createElement('label');
+              label.className = 'extra-item-check';
+              label.innerHTML = `
+                <input type="checkbox" value="${escapeHtml(ing.ingredient_id)}" data-name="${escapeHtml(ing.name)}">
+                <span>Fără ${escapeHtml(ing.name)}</span>
+              `;
+              omitContainer.appendChild(label);
+            }
+          }
+        }
+
         // Dacă preparatul ales este deja o opțiune extra (Diverse & Extra), ascunde opțiunile extra de sub el
         const isExtra = dish.category === 'Diverse & Extra' || dish.id.startsWith('diverse_') || dish.id.startsWith('extra_');
         if (extrasGroup) {
@@ -574,16 +608,26 @@
         });
       }
 
+      const selectedOmit = [];
+      document.querySelectorAll('#omit-container input:checked').forEach(chk => {
+        selectedOmit.push({
+          ingredient_id: chk.value,
+          name: chk.dataset.name || chk.value
+        });
+      });
+
       draftItems.push({
         dish_id: dish.id,
         name: dish.name,
         price: dish.price,
         quantity: qty,
-        extras: selectedExtras
+        extras: selectedExtras,
+        omit_ingredients: selectedOmit
       });
 
-      // Reset extras checkboxes
+      // Reset extras & omit checkboxes
       document.querySelectorAll('#extras-container input:checked').forEach(c => c.checked = false);
+      document.querySelectorAll('#omit-container input:checked').forEach(c => c.checked = false);
       renderDraftTable();
     }
 
@@ -592,13 +636,19 @@
       renderDraftTable();
     }
 
-    function renderDraftTable() {
+    let waiterPreviewSeq = 0;
+    async function renderDraftTable() {
       const tbody = document.getElementById('draft-tbody');
       const totalSpan = document.getElementById('draft-total-display');
+      const offerBanner = document.getElementById('draft-offer-banner');
 
       if (draftItems.length === 0) {
         tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--color-text-muted);">Niciun articol adăugat încă.</td></tr>';
         totalSpan.textContent = '0,00 lei';
+        if (offerBanner) {
+          offerBanner.style.display = 'none';
+          offerBanner.innerHTML = '';
+        }
         return;
       }
 
@@ -607,6 +657,10 @@
 
       draftItems.forEach((it, idx) => {
         let itemSum = it.price * it.quantity;
+        const omitNames = (it.omit_ingredients && it.omit_ingredients.length > 0)
+          ? '<br><span style="font-size:11px; color:var(--color-warning); font-weight:600;">🚫 Fără: ' +
+            it.omit_ingredients.map(o => escapeHtml(o.name)).join(', ') + '</span>'
+          : '';
         let extrasNames = '';
         if (it.extras && it.extras.length > 0) {
           extrasNames = '<br><span style="font-size:11px; color:var(--color-text-muted);">' + 
@@ -619,7 +673,7 @@
 
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td><strong>${escapeHtml(it.name)}</strong>${extrasNames}</td>
+          <td><strong>${escapeHtml(it.name)}</strong>${omitNames}${extrasNames}</td>
           <td>${Number(it.quantity)}</td>
           <td>${itemSum.toFixed(2)} lei</td>
           <td><button type="button" class="del-btn" onclick="removeDraftItem(${idx})" title="Șterge" aria-label="Șterge ${escapeHtml(it.name)}">✕</button></td>
@@ -628,9 +682,37 @@
       });
 
       totalSpan.textContent = total.toFixed(2).replace('.', ',') + ' lei';
+
+      const seq = ++waiterPreviewSeq;
+      try {
+        const res = await fetch('/api/orders/preview', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: draftItems.map(d => ({
+              dish_id: d.dish_id,
+              quantity: d.quantity,
+              extras: d.extras.map(e => e.id),
+              omit_ingredients: (d.omit_ingredients || []).map(o => o.ingredient_id)
+            }))
+          })
+        });
+        const data = await res.json();
+        if (seq !== waiterPreviewSeq || !data.success || !data.preview) return;
+
+        const p = data.preview;
+        totalSpan.textContent = Number(p.total_price).toFixed(2).replace('.', ',') + ' lei';
+        if (offerBanner && p.applied_offers && p.applied_offers.length > 0 && Number(p.discount_total) > 0) {
+          offerBanner.style.display = 'block';
+          offerBanner.innerHTML = `🏷️ Oferte aplicate (non-cumulare per articol): ${p.applied_offers.map(o => `<strong>${escapeHtml(o.name)}</strong> (-${Number(o.discount_amount).toFixed(2)} lei)`).join(', ')}`;
+        } else if (offerBanner) {
+          offerBanner.style.display = 'none';
+          offerBanner.innerHTML = '';
+        }
+      } catch {}
     }
 
-    async function submitOrderToKitchen() {
+    async function submitOrderToKitchen(confirmNow = true) {
       if (draftItems.length === 0) {
         showToast('Adăugați cel puțin un articol în comandă.', 'warning');
         return;
@@ -638,10 +720,12 @@
 
       const payload = {
         table_number: currentTable,
+        confirm: Boolean(confirmNow),
         items: draftItems.map(d => ({
           dish_id: d.dish_id,
           quantity: d.quantity,
-          extras: d.extras.map(e => e.id)
+          extras: d.extras.map(e => e.id),
+          omit_ingredients: (d.omit_ingredients || []).map(o => o.ingredient_id)
         }))
       };
 
@@ -653,15 +737,55 @@
         });
         const data = await res.json();
         if (data.success) {
-          showToast(`✓ Comanda a fost transmisă instant la bucătărie pentru Masa ${currentTable}!`, 'success');
+          showToast(
+            confirmNow
+              ? `✓ Comanda a fost transmisă instant la bucătărie pentru Masa ${currentTable}!`
+              : `⏳ Stoc rezervat 10 minute pentru Masa ${currentTable} (neconfirmată).`,
+            confirmNow ? 'success' : 'info'
+          );
           draftItems = [];
           renderDraftTable();
-          scheduleWaiterReload();
+          scheduleWaiterReload({ tables: true, orders: true, menu: true });
         } else {
           showToast(`Eroare plasare: ${data.error}`, 'error');
         }
       } catch (err) {
         showToast('Eroare rețea la transmiterea comenzii', 'error');
+      }
+    }
+
+    async function confirmWaiterReservation(orderId) {
+      try {
+        const res = await fetch(`/api/orders/${orderId}/confirm`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pay_online: false })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showToast('✓ Rezervarea a fost confirmată și trimisă la bucătărie!', 'success');
+          scheduleWaiterReload({ tables: true, orders: true, menu: true });
+        } else {
+          showToast(data.error || 'Nu s-a putut confirma rezervarea.', 'error');
+          scheduleWaiterReload({ tables: true, orders: true, menu: true });
+        }
+      } catch {
+        showToast('Eroare la confirmarea rezervării', 'error');
+      }
+    }
+
+    async function cancelWaiterReservation(orderId) {
+      try {
+        const res = await fetch(`/api/orders/${orderId}/cancel`, { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+          showToast('Rezervarea a fost anulată și stocul eliberat.', 'info');
+          scheduleWaiterReload({ tables: true, orders: true, menu: true });
+        } else {
+          showToast(data.error || 'Nu s-a putut anula rezervarea.', 'error');
+        }
+      } catch {
+        showToast('Eroare la anularea rezervării', 'error');
       }
     }
 
@@ -672,23 +796,55 @@
         const container = document.getElementById('table-orders-container');
         const badge = document.getElementById('active-orders-count-badge');
 
-        if (!data.success || !data.orders || data.orders.length === 0) {
+        const orders = (data.success && data.orders) ? data.orders : [];
+        const pendingResv = (data.success && data.pending_reservations) ? data.pending_reservations : [];
+
+        if (orders.length === 0 && pendingResv.length === 0) {
           container.innerHTML = `<div style="color:var(--color-text-muted); font-size:13px; text-align:center; padding: 20px;">Nu există comenzi active pe Masa ${currentTable}.</div>`;
           badge.textContent = '0 active';
           return;
         }
 
-        badge.textContent = `${data.orders.length} active`;
+        badge.textContent = `${orders.length} active${pendingResv.length ? ` · ${pendingResv.length} rez.` : ''}`;
         container.innerHTML = '';
 
-        for (const ord of data.orders) {
+        for (const resv of pendingResv) {
+          const card = document.createElement('div');
+          card.style.cssText = 'background:var(--color-surface-subtle); border:1px solid var(--color-warning); border-radius:var(--radius-md); padding:var(--space-md);';
+          const remMin = Math.max(0, Math.ceil((resv.reservation_expires_at - Date.now()) / 60000));
+          const itemsText = resv.items.map(it => {
+            const omitStr = (it.omitted_ingredients && it.omitted_ingredients.length > 0) ? ` (Fără: ${it.omitted_ingredients.map(o => escapeHtml(o.name)).join(', ')})` : '';
+            const exStr = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')})` : '';
+            return `<div>• ${Number(it.quantity)}x ${escapeHtml(it.dish_name || it.dish_id)}${omitStr}${exStr} - ${Number(it.item_price).toFixed(2)} lei</div>`;
+          }).join('');
+
+          card.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px; flex-wrap:wrap;">
+              <span style="font-weight:700; font-size:13px;">⏳ Rezervare #${escapeHtml(resv.id.slice(-6))}</span>
+              <span class="badge badge-warning">Expiră în ~${remMin} min</span>
+            </div>
+            <div style="font-size:12px; color:var(--color-text);">${itemsText}</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; gap:6px; flex-wrap:wrap;">
+              <span style="font-weight:700; font-size:13px;">Total: ${Number(resv.total_price).toFixed(2)} lei</span>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="btn btn-secondary" style="font-size:12px; padding:4px 8px;" onclick="cancelWaiterReservation('${escapeHtml(resv.id)}')">✕ Anulează</button>
+                <button type="button" class="btn btn-primary" style="font-size:12px; padding:4px 10px;" onclick="confirmWaiterReservation('${escapeHtml(resv.id)}')">✓ Confirmă la Bucătărie</button>
+              </div>
+            </div>
+          `;
+          container.appendChild(card);
+        }
+
+        for (const ord of orders) {
           const card = document.createElement('div');
           card.style.cssText = 'background:var(--color-surface-subtle); border:1px solid var(--color-border); border-radius:var(--radius-md); padding:var(--space-md);';
 
           const timePlaced = new Date(ord.placed_at).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
           const itemsText = ord.items.map(it => {
+            const omitStr = (it.omitted_ingredients && it.omitted_ingredients.length > 0) ? ` <span style="color:var(--color-warning); font-weight:600;">(Fără: ${it.omitted_ingredients.map(o => escapeHtml(o.name)).join(', ')})</span>` : '';
             const exStr = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')})` : '';
-            return `<div>• ${Number(it.quantity)}x ${escapeHtml(it.dish_name || it.dish_id)}${exStr} - ${Number(it.item_price).toFixed(2)} lei</div>`;
+            const offerStr = (it.applied_offer && Number(it.discount_amount) > 0) ? ` <span style="color:var(--color-success);">[${escapeHtml(it.applied_offer.name)}: -${Number(it.discount_amount).toFixed(2)} lei]</span>` : '';
+            return `<div>• ${Number(it.quantity)}x ${escapeHtml(it.dish_name || it.dish_id)}${omitStr}${exStr}${offerStr} - ${Number(it.item_price).toFixed(2)} lei</div>`;
           }).join('');
 
           let actionBtn = '';
@@ -792,7 +948,8 @@
     sseClient.on('order:new', (ev) => scheduleWaiterReload({ tables: true, orders: isForCurrentTable(ev) }));
     sseClient.on('order:status', (ev) => scheduleWaiterReload({ tables: true, orders: isForCurrentTable(ev) }));
     sseClient.on('table:status', () => scheduleWaiterReload({ tables: true, orders: false }));
-    sseClient.on('stock:update', () => scheduleWaiterReload({ tables: false, orders: false, menu: true }));
+    sseClient.on('stock:update', () => scheduleWaiterReload({ tables: false, orders: true, menu: true }));
+    sseClient.on('reservation:expired', () => scheduleWaiterReload({ tables: true, orders: true, menu: true }));
     sseClient.on('payment:done', (ev) => scheduleWaiterReload({ tables: true, orders: isForCurrentTable(ev) }));
     sseClient.on('system:reset', () => scheduleWaiterReload({ tables: true, orders: true, menu: true }));
 

@@ -23,6 +23,7 @@ const sseHub = require('./realtime/sse');
 const QRService = require('./services/qrService');
 const PDFService = require('./services/pdfService');
 const AllergenService = require('./services/allergenService');
+const OfferService = require('./services/offerService');
 const compression = require('compression');
 
 const app = express();
@@ -434,7 +435,17 @@ app.get('/api/menu', (req, res) => {
   try {
     const menu = db.getMenuWithAvailability();
     const extras = db.getDishExtras();
-    res.json({ success: true, menu, extras });
+    const offers = OfferService.annotateOffersStatus(db.getOffers());
+    res.json({ success: true, menu, extras, offers });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/offers', (req, res) => {
+  try {
+    const offers = OfferService.annotateOffersStatus(db.getOffers());
+    res.json({ success: true, offers });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -544,6 +555,7 @@ app.get('/api/orders/table/:table_number', (req, res) => {
       return res.status(400).json({ success: false, error: 'Număr masă invalid: trebuie să fie între 1 și 12.' });
     }
     const orders = db.getTableActiveOrders(tableNumber);
+    const pendingReservations = db.getTablePendingReservations(tableNumber);
     const unpaidOrders = orders.filter(ord => ord.payment_status !== 'achitată');
     const unpaidAmount = unpaidOrders.reduce((sum, ord) => sum + ord.total_price, 0);
     const totalTableAmount = orders.reduce((sum, ord) => sum + ord.total_price, 0);
@@ -551,6 +563,7 @@ app.get('/api/orders/table/:table_number', (req, res) => {
       success: true,
       table_number: tableNumber,
       orders,
+      pending_reservations: pendingReservations,
       unpaid_orders: unpaidOrders,
       total_amount: unpaidAmount,
       total_table_amount: totalTableAmount,
@@ -561,12 +574,62 @@ app.get('/api/orders/table/:table_number', (req, res) => {
   }
 });
 
+async function finalizeOnlineOrderPdfAndBroadcast(order) {
+  let pdfWarning = null;
+  if (order.payment_status === 'achitată' && order.payment_id) {
+    try {
+      const { fileName } = await PDFService.generateBillPDF(
+        {
+          payment_id: order.payment_id,
+          table_number: order.table_number,
+          payment_method: 'Online',
+          total_amount: order.total_price,
+          paid_at: order.paid_at
+        },
+        [order]
+      );
+      db.setPaymentPdfPath(order.payment_id, fileName);
+      order.pdf_url = `/receipts/${fileName}`;
+    } catch (pdfErr) {
+      console.error('Eroare generare PDF Notă de Plată (comandă online):', pdfErr);
+      order.pdf_url = null;
+      pdfWarning = 'Comanda a fost achitată online, dar generarea PDF a eșuat.';
+    }
+
+    sseHub.broadcast('payment:done', {
+      payment_id: order.payment_id,
+      table_number: order.table_number,
+      total_amount: order.total_price,
+      payment_method: 'Online',
+      table_freed: false,
+      pdf_url: order.pdf_url
+    });
+  }
+  return pdfWarning;
+}
+
+app.post('/api/orders/preview', (req, res) => {
+  try {
+    const { items } = req.body || {};
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, error: 'Comanda trebuie să conțină cel puțin un preparat.' });
+    }
+    const preview = db.previewOrderPricing({ items });
+    res.json({ success: true, preview });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
 app.post('/api/orders', async (req, res) => {
   try {
-    const { table_number, items, client_supplied_price, pay_online } = req.body;
+    const { table_number, items, client_supplied_price, pay_online, confirm } = req.body;
 
     if (pay_online !== undefined && typeof pay_online !== 'boolean') {
       return res.status(400).json({ success: false, error: "Parametrul 'pay_online' trebuie să fie boolean (true sau false)." });
+    }
+    if (confirm !== undefined && typeof confirm !== 'boolean') {
+      return res.status(400).json({ success: false, error: "Parametrul 'confirm' trebuie să fie boolean (true sau false)." });
     }
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, error: 'Comanda trebuie să conțină cel puțin un preparat.' });
@@ -580,44 +643,23 @@ app.post('/api/orders', async (req, res) => {
       }
     }
 
-    // Plasare atomică în SQLite (prețul din client este ignorat autoritar)
+    const isConfirmed = confirm !== false;
+
+    // Plasare atomică în SQLite (sau rezervare temporară 10 min când confirm === false)
     const order = db.placeOrderAtomic({
       table_number: Number(table_number),
       items,
       client_supplied_price,
-      pay_online: pay_online === true
+      pay_online: pay_online === true,
+      confirm: isConfirmed
     });
 
-    let pdfWarning = null;
-    if (order.payment_status === 'achitată' && order.payment_id) {
-      try {
-        const { fileName } = await PDFService.generateBillPDF(
-          {
-            payment_id: order.payment_id,
-            table_number: order.table_number,
-            payment_method: 'Online',
-            total_amount: order.total_price,
-            paid_at: order.paid_at
-          },
-          [order]
-        );
-        db.setPaymentPdfPath(order.payment_id, fileName);
-        order.pdf_url = `/receipts/${fileName}`;
-      } catch (pdfErr) {
-        console.error('Eroare generare PDF Notă de Plată (comandă online):', pdfErr);
-        order.pdf_url = null;
-        pdfWarning = 'Comanda a fost achitată online, dar generarea PDF a eșuat.';
-      }
-
-      sseHub.broadcast('payment:done', {
-        payment_id: order.payment_id,
-        table_number: order.table_number,
-        total_amount: order.total_price,
-        payment_method: 'Online',
-        table_freed: false,
-        pdf_url: order.pdf_url
-      });
+    if (order.status === 'neconfirmată') {
+      sseHub.broadcast('stock:update', { order_id: order.order_id, reserved: true });
+      return res.status(201).json({ success: true, order });
     }
+
+    const pdfWarning = await finalizeOnlineOrderPdfAndBroadcast(order);
 
     activeClientTable = Number(table_number);
     sseHub.broadcast('client:table_selected', { table_number: activeClientTable });
@@ -634,6 +676,56 @@ app.post('/api/orders', async (req, res) => {
     // 409 Conflict dacă stocul este insuficient sau eroare de validare
     const statusCode = err.message.includes('Stoc insuficient') ? 409 : 400;
     res.status(statusCode).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/orders/:id/confirm', async (req, res) => {
+  try {
+    const { pay_online } = req.body || {};
+    if (pay_online !== undefined && typeof pay_online !== 'boolean') {
+      return res.status(400).json({ success: false, error: "Parametrul 'pay_online' trebuie să fie boolean (true sau false)." });
+    }
+    const order = db.confirmOrderReservation(req.params.id, { pay_online: pay_online === true });
+    const pdfWarning = await finalizeOnlineOrderPdfAndBroadcast(order);
+
+    activeClientTable = Number(order.table_number);
+    sseHub.broadcast('client:table_selected', { table_number: activeClientTable });
+    sseHub.broadcast('order:new', order);
+    sseHub.broadcast('table:status', { table_number: Number(order.table_number), status: 'ocupată' });
+
+    res.json({ success: true, order, ...(pdfWarning ? { pdf_warning: pdfWarning } : {}) });
+  } catch (err) {
+    if (err.code === 'RESERVATION_EXPIRED') {
+      sseHub.broadcast('stock:update', { expired_order_id: req.params.id });
+      sseHub.broadcast('reservation:expired', { order_ids: [req.params.id] });
+      return res.status(410).json({ success: false, error: err.message });
+    }
+    if (err.code === 'NOT_FOUND') {
+      return res.status(404).json({ success: false, error: err.message });
+    }
+    if (err.code === 'INVALID_STATE') {
+      return res.status(409).json({ success: false, error: err.message });
+    }
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/orders/:id/cancel', (req, res) => {
+  try {
+    const result = db.cancelOrderReservation(req.params.id);
+    if (result.stock_restored) {
+      sseHub.broadcast('stock:update', { cancelled_order_id: req.params.id });
+    }
+    sseHub.broadcast('reservation:expired', { order_ids: [req.params.id], table_number: result.table_number });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    if (err.code === 'NOT_FOUND') {
+      return res.status(404).json({ success: false, error: err.message });
+    }
+    if (err.code === 'INVALID_STATE') {
+      return res.status(409).json({ success: false, error: err.message });
+    }
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 
@@ -982,12 +1074,25 @@ app.get('/monitor', (req, res) => res.sendFile(path.join(publicDir, 'monitor.htm
 app.get('/admin', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
 app.get('/qr-tables', (req, res) => res.sendFile(path.join(publicDir, 'qr-tables.html')));
 
-// Pornire server
+// Pornire server & sweeper expirare rezervări temporare (10 min)
 if (require.main === module) {
   const tableCount = db.db.prepare('SELECT COUNT(*) AS cnt FROM tables').get();
   if (!tableCount || tableCount.cnt === 0) {
     seedDatabase(DB_PATH);
   }
+  const reservationSweeper = setInterval(() => {
+    try {
+      const expired = db.expireStaleReservations();
+      if (expired.stock_restored) {
+        sseHub.broadcast('stock:update', { expired_order_ids: expired.order_ids });
+        sseHub.broadcast('reservation:expired', { order_ids: expired.order_ids });
+      }
+    } catch (err) {
+      console.error('Eroare expirare rezervări temporare:', err);
+    }
+  }, 15000);
+  reservationSweeper.unref();
+
   app.listen(PORT, () => {
     console.log(`====================================================`);
     console.log(`Restaurant Kon Tiki Server pornit pe portul ${PORT}`);

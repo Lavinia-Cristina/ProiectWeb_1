@@ -15,9 +15,9 @@
 - Q-004 · Care este fluxul exact pentru rezervările de mese? · _answered_
 - Q-005 · Cum se realizează imprimarea fiscală dincolo de PDF-ul generat de server? · _answered_
 - Q-006 · Care sunt data interviului, numele localului/persoanei intervievate, rolul și acordul acesteia pentru INTERVIEW.md? · _deferred_
-- Q-007 · Care este regula exactă de Happy Hour / promoții „2+1” și cum funcționează non-cumularea promoțiilor? · _deferred_
-- Q-008 · Cum sunt tratați modificatorii de tip „fără” (ex. fără smântână, fără ardei) asupra prețului și a scăderii din stoc? · _deferred_
-- Q-009 · Care este minutul (durata TTL) de expirare pentru rezervarea ingredientelor la comenzile neconfirmate? · _deferred_
+- Q-007 · Care este regula exactă de Happy Hour / promoții „2+1” și cum funcționează non-cumularea promoțiilor? · _answered_
+- Q-008 · Cum sunt tratați modificatorii de tip „fără” (ex. fără smântână, fără ardei) asupra prețului și a scăderii din stoc? · _answered_
+- Q-009 · Care este minutul (durata TTL) de expirare pentru rezervarea ingredientelor la comenzile neconfirmate? · _answered_
 
 ---
 
@@ -66,19 +66,19 @@
 - **Reason:** Respinsă/amânată de utilizator la 2026-11-26 — lipsă input uman disponibil; metadatele nu se inventează.
 
 ## Q-007 · Care este regula exactă de Happy Hour / promoții „2+1” și cum funcționează non-cumularea promoțiilor?
-- **Status:** deferred
+- **Status:** answered
 - **Blocks:** Completarea INTERVIEW.md și eventuala logică de promoții P02
 - **Who answers:** User / Client
-- **Reason:** Respinsă/amânată de utilizator la 2026-11-26 — lipsă input uman disponibil; scoasă din scope fără implementare presupusă.
+- **Answer:** Prioritate explicită configurată în tabela `offers` (`Happy Hour` 100 > `2+1` 60 > `Procent categorie` 30), cu non-cumulare la nivel de articol (fiecare articol primește cel mult o ofertă, cea cu prioritate maximă). Confirmat de utilizator în planul Twist P02 la 2026-11-26.
 
 ## Q-008 · Cum sunt tratați modificatorii de tip „fără” (ex. fără smântână, fără ardei) asupra prețului și a scăderii din stoc?
-- **Status:** deferred
+- **Status:** answered
 - **Blocks:** Completarea INTERVIEW.md și regulile de consum ingrediente P02
 - **Who answers:** User / Client
-- **Reason:** Respinsă/amânată de utilizator la 2026-11-26 — lipsă input uman disponibil; scoasă din scope fără implementare presupusă.
+- **Answer:** Modificatorul „fără <ingredient>” (permis pentru ingredientele secundare marcate `is_removable=1` în `recipe_items`) nu scade ingredientul omis din stoc, păstrează prețul preparatului neschimbat și este afișat pe tichetul KDS și pe Nota de Plată PDF. Confirmat de utilizator în planul Twist P02 la 2026-11-26.
 
 ## Q-009 · Care este minutul (durata TTL) de expirare pentru rezervarea ingredientelor la comenzile neconfirmate?
-- **Status:** deferred
+- **Status:** answered
 - **Blocks:** Completarea INTERVIEW.md și politica de expirare rezervare stoc P02
 - **Who answers:** User / Client
-- **Reason:** Respinsă/amânată de utilizator la 2026-11-26 — lipsă input uman disponibil; scoasă din scope fără implementare presupusă.
+- **Answer:** Rezervarea temporară pentru comenzi neconfirmate (`status='neconfirmată'`) blochează stocul timp de 10 minute fără a trimite comanda la KDS; la confirmare trece în `plasată`, iar după 10 minute expiră automat (`expirată`) și restaurează stocul cu notificare SSE. Confirmat de utilizator în planul Twist P02 la 2026-11-26.

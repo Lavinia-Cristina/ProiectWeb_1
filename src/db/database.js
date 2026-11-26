@@ -11,6 +11,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const AvailabilityService = require('../services/availabilityService');
+const OfferService = require('../services/offerService');
 
 class RestaurantDB {
   constructor(dbPath) {
@@ -57,12 +58,13 @@ class RestaurantDB {
         allergens TEXT NOT NULL -- JSON array
       );
 
-      -- 4. Rețete (compoziție per preparat)
+      -- 4. Rețete (compoziție per preparat; is_removable=1 permite modificator "fără")
       CREATE TABLE IF NOT EXISTS recipe_items (
         dish_id TEXT REFERENCES dishes(id) ON DELETE CASCADE,
         ingredient_id TEXT REFERENCES ingredients(id) ON DELETE CASCADE,
         quantity INTEGER NOT NULL CHECK(quantity > 0),
         unit TEXT NOT NULL,
+        is_removable INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(dish_id, ingredient_id)
       );
 
@@ -91,14 +93,17 @@ class RestaurantDB {
       CREATE TABLE IF NOT EXISTS orders (
         id TEXT PRIMARY KEY,
         table_number INTEGER REFERENCES tables(table_number),
-        status TEXT NOT NULL DEFAULT 'plasată' CHECK(status IN ('plasată', 'în preparare', 'gata', 'servită', 'achitată')),
+        status TEXT NOT NULL DEFAULT 'plasată' CHECK(status IN ('neconfirmată', 'plasată', 'în preparare', 'gata', 'servită', 'achitată', 'expirată', 'anulată')),
         total_price REAL NOT NULL,
         placed_at INTEGER NOT NULL,
         ready_at INTEGER,
         paid_at INTEGER,
         payment_status TEXT NOT NULL DEFAULT 'neachitată' CHECK(payment_status IN ('neachitată', 'achitată')),
         payment_method TEXT,
-        payment_id TEXT
+        payment_id TEXT,
+        reservation_expires_at INTEGER,
+        discount_total REAL NOT NULL DEFAULT 0,
+        applied_offers TEXT NOT NULL DEFAULT '[]'
       );
 
       -- 8. Articole comandate
@@ -108,7 +113,10 @@ class RestaurantDB {
         dish_id TEXT REFERENCES dishes(id),
         quantity INTEGER NOT NULL CHECK(quantity > 0),
         selected_extras TEXT, -- JSON array
-        item_price REAL NOT NULL
+        item_price REAL NOT NULL,
+        omitted_ingredients TEXT NOT NULL DEFAULT '[]',
+        applied_offer TEXT,
+        discount_amount REAL NOT NULL DEFAULT 0
       );
 
       -- 9. Plăți și Încasări
@@ -147,6 +155,29 @@ class RestaurantDB {
         value TEXT NOT NULL
       );
 
+      -- 12. Oferte promoționale (Happy Hour, 2+1, procent pe categorie)
+      CREATE TABLE IF NOT EXISTS offers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        type TEXT NOT NULL CHECK(type IN ('happy_hour', 'two_plus_one', 'category_percent')),
+        priority INTEGER NOT NULL,
+        target_categories TEXT NOT NULL DEFAULT '[]',
+        target_dish_ids TEXT NOT NULL DEFAULT '[]',
+        discount_percent REAL NOT NULL DEFAULT 0,
+        start_hour INTEGER,
+        end_hour INTEGER,
+        active INTEGER NOT NULL DEFAULT 1
+      );
+
+      -- 13. Rezervări temporare de stoc (TTL 10 min pentru comenzi neconfirmate)
+      CREATE TABLE IF NOT EXISTS stock_reservations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+        ingredient_id TEXT NOT NULL REFERENCES ingredients(id) ON DELETE CASCADE,
+        quantity INTEGER NOT NULL CHECK(quantity > 0),
+        expires_at INTEGER NOT NULL
+      );
+
       -- Indexuri de performanță pentru căutare rapidă (O(1))
       CREATE INDEX IF NOT EXISTS idx_orders_table_status ON orders(table_number, status);
       CREATE INDEX IF NOT EXISTS idx_orders_status_placed ON orders(status, placed_at);
@@ -156,6 +187,8 @@ class RestaurantDB {
       CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
       CREATE INDEX IF NOT EXISTS idx_payments_paid_at ON payments(paid_at DESC);
       CREATE INDEX IF NOT EXISTS idx_ab_events_exp_var ON ab_events(experiment, variant, event_type);
+      CREATE INDEX IF NOT EXISTS idx_stock_res_expires ON stock_reservations(expires_at);
+      CREATE INDEX IF NOT EXISTS idx_stock_res_order ON stock_reservations(order_id);
     `);
 
     try {
@@ -164,11 +197,23 @@ class RestaurantDB {
       // Coloana weight există deja
     }
 
-    // Migrări automate sigure pentru baze de date existente (D-008)
+    try {
+      this.db.exec('ALTER TABLE recipe_items ADD COLUMN is_removable INTEGER NOT NULL DEFAULT 0');
+    } catch {
+      // Coloana is_removable există deja
+    }
+
+    // Migrări automate sigure pentru baze de date existente (D-008 & Twist P02)
     const orderCols = [
       "ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'neachitată' CHECK(payment_status IN ('neachitată', 'achitată'))",
       'ALTER TABLE orders ADD COLUMN payment_method TEXT',
-      'ALTER TABLE orders ADD COLUMN payment_id TEXT'
+      'ALTER TABLE orders ADD COLUMN payment_id TEXT',
+      'ALTER TABLE orders ADD COLUMN reservation_expires_at INTEGER',
+      'ALTER TABLE orders ADD COLUMN discount_total REAL NOT NULL DEFAULT 0',
+      "ALTER TABLE orders ADD COLUMN applied_offers TEXT NOT NULL DEFAULT '[]'",
+      "ALTER TABLE order_items ADD COLUMN omitted_ingredients TEXT NOT NULL DEFAULT '[]'",
+      'ALTER TABLE order_items ADD COLUMN applied_offer TEXT',
+      'ALTER TABLE order_items ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0'
     ];
     for (const alterSql of orderCols) {
       try {
@@ -178,6 +223,47 @@ class RestaurantDB {
       }
     }
     this.db.exec("UPDATE orders SET payment_status = 'achitată' WHERE status = 'achitată' AND payment_status != 'achitată'");
+
+    // Migrare constraint orders pentru a permite stările 'neconfirmată', 'expirată', 'anulată'
+    const ordersMeta = this.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'").get();
+    if (ordersMeta && ordersMeta.sql && !ordersMeta.sql.includes("'neconfirmată'")) {
+      this.db.exec('PRAGMA foreign_keys = OFF;');
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        this.db.exec(`
+          CREATE TABLE orders_new (
+            id TEXT PRIMARY KEY,
+            table_number INTEGER REFERENCES tables(table_number),
+            status TEXT NOT NULL DEFAULT 'plasată' CHECK(status IN ('neconfirmată', 'plasată', 'în preparare', 'gata', 'servită', 'achitată', 'expirată', 'anulată')),
+            total_price REAL NOT NULL,
+            placed_at INTEGER NOT NULL,
+            ready_at INTEGER,
+            paid_at INTEGER,
+            payment_status TEXT NOT NULL DEFAULT 'neachitată' CHECK(payment_status IN ('neachitată', 'achitată')),
+            payment_method TEXT,
+            payment_id TEXT,
+            reservation_expires_at INTEGER,
+            discount_total REAL NOT NULL DEFAULT 0,
+            applied_offers TEXT NOT NULL DEFAULT '[]'
+          );
+          INSERT INTO orders_new (id, table_number, status, total_price, placed_at, ready_at, paid_at, payment_status, payment_method, payment_id, reservation_expires_at, discount_total, applied_offers)
+          SELECT id, table_number, status, total_price, placed_at, ready_at, paid_at, payment_status, payment_method, payment_id, reservation_expires_at, discount_total, applied_offers FROM orders;
+          DROP TABLE orders;
+          ALTER TABLE orders_new RENAME TO orders;
+          CREATE INDEX IF NOT EXISTS idx_orders_table_status ON orders(table_number, status);
+          CREATE INDEX IF NOT EXISTS idx_orders_status_placed ON orders(status, placed_at);
+          CREATE INDEX IF NOT EXISTS idx_orders_placed_at ON orders(placed_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_orders_active_table ON orders(table_number, placed_at) WHERE status != 'achitată';
+          CREATE INDEX IF NOT EXISTS idx_orders_active_placed ON orders(placed_at) WHERE status != 'achitată';
+        `);
+        this.db.exec('COMMIT');
+      } catch (err) {
+        this.db.exec('ROLLBACK');
+        throw err;
+      } finally {
+        this.db.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
 
     // Migrare constraint payments pentru a permite metoda 'Online' pe baze SQLite vechi
     const paymentsMeta = this.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'payments'").get();
@@ -209,9 +295,85 @@ class RestaurantDB {
   }
 
   /**
+   * Returnează toate ofertele configurate în baza de date.
+   */
+  getOffers() {
+    return this.db.prepare(`
+      SELECT id, name, type, priority, target_categories, target_dish_ids, discount_percent, start_hour, end_hour, active
+      FROM offers
+      ORDER BY priority DESC, id ASC
+    `).all().map(o => ({
+      ...o,
+      target_categories: JSON.parse(o.target_categories || '[]'),
+      target_dish_ids: JSON.parse(o.target_dish_ids || '[]')
+    }));
+  }
+
+  /**
+   * Helper intern (rulat în interiorul unei tranzacții BEGIN IMMEDIATE) care expiră rezervările
+   * de stoc depășite și restaurează cantitățile în tabela ingredients.
+   */
+  _expireStaleReservationsInTx(nowMs = Date.now()) {
+    const expiredRows = this.db.prepare(`
+      SELECT id, order_id, ingredient_id, quantity
+      FROM stock_reservations
+      WHERE expires_at <= ?
+    `).all(nowMs);
+
+    if (expiredRows.length === 0) {
+      return { order_ids: [], stock_restored: false };
+    }
+
+    const restoreStock = this.db.prepare('UPDATE ingredients SET current_stock = current_stock + ? WHERE id = ?');
+    const orderIdsSet = new Set();
+
+    for (const row of expiredRows) {
+      restoreStock.run(row.quantity, row.ingredient_id);
+      orderIdsSet.add(row.order_id);
+    }
+
+    this.db.prepare('DELETE FROM stock_reservations WHERE expires_at <= ?').run(nowMs);
+
+    const markExpired = this.db.prepare(`
+      UPDATE orders
+      SET status = 'expirată'
+      WHERE id = ? AND status = 'neconfirmată'
+    `);
+    for (const orderId of orderIdsSet) {
+      markExpired.run(orderId);
+    }
+
+    return {
+      order_ids: Array.from(orderIdsSet),
+      stock_restored: true
+    };
+  }
+
+  /**
+   * Expiră atomic rezervările temporare de ingrediente (TTL 10 min) care au depășit termenul.
+   */
+  expireStaleReservations(nowMs = Date.now()) {
+    const hasAny = this.db.prepare('SELECT 1 FROM stock_reservations WHERE expires_at <= ? LIMIT 1').get(nowMs);
+    if (!hasAny) {
+      return { order_ids: [], stock_restored: false };
+    }
+
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const res = this._expireStaleReservationsInTx(nowMs);
+      this.db.exec('COMMIT');
+      return res;
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  /**
    * Returnează harta stocurilor: { [ingredient_id]: current_stock }
    */
   getStockMap() {
+    this.expireStaleReservations();
     const rows = this.db.prepare('SELECT id, current_stock FROM ingredients').all();
     const map = {};
     for (const r of rows) {
@@ -221,22 +383,37 @@ class RestaurantDB {
   }
 
   /**
-   * Returnează meniul complet cu disponibilitatea calculată dinamic în timp real.
+   * Returnează meniul complet cu disponibilitatea calculată dinamic în timp real,
+   * inclusiv ingredientele opționale ce pot fi omise cu modificator "fără".
    */
   getMenuWithAvailability() {
-    const dishes = this.db.prepare('SELECT id, name, category, price, weight, allergens FROM dishes').all();
-    const recipeRows = this.db.prepare('SELECT dish_id, ingredient_id, quantity, unit FROM recipe_items').all();
     const stockMap = this.getStockMap();
+    const dishes = this.db.prepare('SELECT id, name, category, price, weight, allergens FROM dishes').all();
+    const recipeRows = this.db.prepare(`
+      SELECT r.dish_id, r.ingredient_id, r.quantity, r.unit, r.is_removable, i.name AS ingredient_name
+      FROM recipe_items r
+      JOIN ingredients i ON i.id = r.ingredient_id
+    `).all();
 
     // Grupare rețete pe preparate
     const recipesByDish = {};
+    const removableByDish = {};
     for (const r of recipeRows) {
       if (!recipesByDish[r.dish_id]) recipesByDish[r.dish_id] = [];
       recipesByDish[r.dish_id].push({
         ingredient_id: r.ingredient_id,
         quantity: r.quantity,
-        unit: r.unit
+        unit: r.unit,
+        is_removable: Boolean(r.is_removable)
       });
+      if (r.is_removable) {
+        if (!removableByDish[r.dish_id]) removableByDish[r.dish_id] = [];
+        removableByDish[r.dish_id].push({
+          ingredient_id: r.ingredient_id,
+          name: r.ingredient_name,
+          unit: r.unit
+        });
+      }
     }
 
     return dishes.map(d => {
@@ -251,6 +428,7 @@ class RestaurantDB {
         weight: d.weight || '',
         allergens,
         recipe,
+        removable_ingredients: removableByDish[d.id] || [],
         is_available: avail.is_available,
         max_portions: avail.max_portions
       };
@@ -258,18 +436,169 @@ class RestaurantDB {
   }
 
   /**
-   * Plasare atomică a comenzii cu scădere de stoc și calcul autoritar pe server (D-004, D-008).
-   * Dacă oricare ingredient este insuficient, tranzacția face ROLLBACK complet.
-   * Dacă pay_online === true, comanda intră la bucătărie ca 'plasată' cu payment_status='achitată'.
-   * 
-   * @param {object} payload
-   * @param {number} payload.table_number - Masa 1-12
-   * @param {Array<{ dish_id: string, quantity: number, extras?: Array<string> }>} payload.items
-   * @param {number} [payload.client_supplied_price] - Ignorat autoritar pe server (anti-fraudă)
-   * @param {boolean} [payload.pay_online] - Plată online simulată la plasare din Meniul Digital / QR
-   * @returns {object} Comanda confirmată
+   * Helper comun pentru validarea articolelor, calculul stocului (excluzând modificatorii "fără")
+   * și aplicarea ofertelor cu prioritate & non-cumulare (D-004).
    */
-  placeOrderAtomic({ table_number, items, client_supplied_price, pay_online = false }) {
+  _prepareOrderComputation({ items, evaluationDate = new Date() }) {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error('Comanda trebuie să conțină o listă validă de preparate.');
+    }
+
+    const requiredStock = {}; // { ingredient_id: total_quantity }
+    const getDish = this.db.prepare('SELECT id, name, category, price FROM dishes WHERE id = ?');
+    const getRecipe = this.db.prepare(`
+      SELECT r.ingredient_id, r.quantity, r.is_removable, i.name AS ingredient_name
+      FROM recipe_items r
+      JOIN ingredients i ON i.id = r.ingredient_id
+      WHERE r.dish_id = ?
+    `);
+    const getExtra = this.db.prepare('SELECT id, name, ingredient_id, quantity, price FROM dish_extras WHERE id = ?');
+
+    const preparedForOffers = [];
+
+    for (const item of items) {
+      if (!item || typeof item.dish_id !== 'string') {
+        throw new Error('Format articol invalid în comandă.');
+      }
+
+      const qty = item.quantity === undefined ? 1 : item.quantity;
+      if (!Number.isInteger(qty) || qty < 1 || qty > 50) {
+        throw new Error(`Cantitate invalidă pentru preparatul ${item.dish_id}: trebuie să fie un întreg între 1 și 50.`);
+      }
+
+      const dish = getDish.get(item.dish_id);
+      if (!dish) {
+        throw new Error(`Preparatul cu ID-ul ${item.dish_id} nu există.`);
+      }
+
+      const recipe = getRecipe.all(item.dish_id);
+      const recipeMap = new Map(recipe.map(r => [r.ingredient_id, r]));
+
+      // Validare modificatori "fără" (omit_ingredients)
+      const omittedIngredients = [];
+      const omittedSet = new Set();
+      if (item.omit_ingredients !== undefined) {
+        if (!Array.isArray(item.omit_ingredients)) {
+          throw new Error(`Modificatorii "fără" pentru ${item.dish_id} trebuie să fie o listă.`);
+        }
+        for (const ingId of item.omit_ingredients) {
+          if (typeof ingId !== 'string' || !ingId.trim()) {
+            throw new Error(`Modificator "fără" invalid pentru ${item.dish_id}.`);
+          }
+          if (omittedSet.has(ingId)) {
+            throw new Error(`Modificatorii "fără" duplicați nu sunt permisi pentru ${item.dish_id}.`);
+          }
+          const recItem = recipeMap.get(ingId);
+          if (!recItem) {
+            throw new Error(`Ingredientul "${ingId}" nu face parte din rețeta preparatului ${dish.name}.`);
+          }
+          if (!recItem.is_removable) {
+            throw new Error(`Ingredientul principal "${recItem.ingredient_name}" nu poate fi omis din ${dish.name}.`);
+          }
+          omittedSet.add(ingId);
+          omittedIngredients.push({
+            ingredient_id: recItem.ingredient_id,
+            name: recItem.ingredient_name
+          });
+        }
+      }
+
+      // Adăugare ingrediente rețetă de bază (sărind peste cele omise cu "fără")
+      for (const r of recipe) {
+        if (omittedSet.has(r.ingredient_id)) continue;
+        requiredStock[r.ingredient_id] = (requiredStock[r.ingredient_id] || 0) + (r.quantity * qty);
+      }
+
+      // Adăugare ingrediente și cost extra-uri
+      const itemExtras = [];
+      let extrasTotalPerUnit = 0;
+      if (item.extras) {
+        if (!Array.isArray(item.extras)) {
+          throw new Error(`Opțiunile extra pentru ${item.dish_id} trebuie să fie o listă.`);
+        }
+        const uniqueExtras = new Set(item.extras);
+        if (uniqueExtras.size !== item.extras.length) {
+          throw new Error(`Opțiunile extra duplicate nu sunt permise pentru ${item.dish_id}.`);
+        }
+
+        for (const extraId of item.extras) {
+          const extra = getExtra.get(extraId);
+          if (!extra) {
+            throw new Error(`Opțiunea extra ${extraId} nu există.`);
+          }
+          itemExtras.push({ id: extra.id, name: extra.name, price: extra.price });
+          extrasTotalPerUnit += extra.price;
+          requiredStock[extra.ingredient_id] = (requiredStock[extra.ingredient_id] || 0) + (extra.quantity * qty);
+        }
+      }
+
+      preparedForOffers.push({
+        dish,
+        quantity: qty,
+        extras: itemExtras,
+        extrasTotalPerUnit,
+        omitted_ingredients: omittedIngredients
+      });
+    }
+
+    const offers = this.getOffers();
+    const offerEval = OfferService.evaluateOrderOffers({
+      items: preparedForOffers,
+      offers,
+      now: evaluationDate
+    });
+
+    const processedItems = offerEval.items.map(ev => ({
+      dish_id: ev.dish.id,
+      name: ev.dish.name,
+      category: ev.dish.category,
+      quantity: ev.quantity,
+      extras: ev.extras,
+      omitted_ingredients: ev.omitted_ingredients,
+      base_price: ev.base_subtotal,
+      discount_amount: ev.discount_amount,
+      applied_offer: ev.applied_offer,
+      skipped_offers: ev.skipped_offers,
+      item_price: ev.final_subtotal
+    }));
+
+    return {
+      processedItems,
+      requiredStock,
+      baseTotal: offerEval.base_total,
+      discountTotal: offerEval.discount_total,
+      finalTotal: offerEval.final_total,
+      appliedOffers: offerEval.applied_offers
+    };
+  }
+
+  /**
+   * Previzualizare autoritară pe server a prețurilor, ofertelor și conflictelor fără a modifica stocul.
+   */
+  previewOrderPricing({ items, evaluationDate = new Date() }) {
+    const computed = this._prepareOrderComputation({ items, evaluationDate });
+    return {
+      base_total: computed.baseTotal,
+      discount_total: computed.discountTotal,
+      total_price: computed.finalTotal,
+      applied_offers: computed.appliedOffers,
+      items: computed.processedItems
+    };
+  }
+
+  /**
+   * Plasare atomică a comenzii (sau creare rezervare temporară 10 min dacă confirm === false)
+   * cu scădere de stoc și calcul autoritar pe server (D-004, D-008).
+   */
+  placeOrderAtomic({
+    table_number,
+    items,
+    client_supplied_price,
+    pay_online = false,
+    confirm = true,
+    reservationTtlMs = 10 * 60 * 1000,
+    evaluationDate = new Date()
+  }) {
     if (!Number.isInteger(table_number) || table_number < 1 || table_number > 12) {
       throw new Error(`Număr masă invalid: ${table_number}. Localul are exact mesele 1 - 12.`);
     }
@@ -279,75 +608,23 @@ class RestaurantDB {
     if (pay_online !== undefined && typeof pay_online !== 'boolean') {
       throw new Error("Parametrul 'pay_online' trebuie să fie boolean (true sau false).");
     }
+    if (confirm !== undefined && typeof confirm !== 'boolean') {
+      throw new Error("Parametrul 'confirm' trebuie să fie boolean (true sau false).");
+    }
+    if (!confirm && pay_online) {
+      throw new Error('Plata online este disponibilă doar la confirmarea comenzii.');
+    }
 
     // Începem tranzacția exclusivă (lock de scriere imediat)
     this.db.exec('BEGIN IMMEDIATE');
 
     try {
-      // 1. Calcul stoc necesar agregat pentru întreaga comandă
-      const requiredStock = {}; // { ingredient_id: total_quantity }
-      let serverCalculatedTotal = 0;
+      const now = Date.now();
+      this._expireStaleReservationsInTx(now);
 
-      const getDish = this.db.prepare('SELECT id, name, price FROM dishes WHERE id = ?');
-      const getRecipe = this.db.prepare('SELECT ingredient_id, quantity FROM recipe_items WHERE dish_id = ?');
-      const getExtra = this.db.prepare('SELECT id, name, ingredient_id, quantity, price FROM dish_extras WHERE id = ?');
-
-      const processedItems = [];
-
-      for (const item of items) {
-        if (!item || typeof item.dish_id !== 'string') {
-          throw new Error('Format articol invalid în comandă.');
-        }
-
-        const qty = item.quantity === undefined ? 1 : item.quantity;
-        if (!Number.isInteger(qty) || qty < 1 || qty > 50) {
-          throw new Error(`Cantitate invalidă pentru preparatul ${item.dish_id}: trebuie să fie un întreg între 1 și 50.`);
-        }
-
-        const dish = getDish.get(item.dish_id);
-        if (!dish) {
-          throw new Error(`Preparatul cu ID-ul ${item.dish_id} nu există.`);
-        }
-
-        let itemTotal = dish.price * qty;
-
-        // Adăugare ingrediente rețetă de bază
-        const recipe = getRecipe.all(item.dish_id);
-        for (const r of recipe) {
-          requiredStock[r.ingredient_id] = (requiredStock[r.ingredient_id] || 0) + (r.quantity * qty);
-        }
-
-        // Adăugare ingrediente și cost extra-uri
-        const itemExtras = [];
-        if (item.extras) {
-          if (!Array.isArray(item.extras)) {
-            throw new Error(`Opțiunile extra pentru ${item.dish_id} trebuie să fie o listă.`);
-          }
-          const uniqueExtras = new Set(item.extras);
-          if (uniqueExtras.size !== item.extras.length) {
-            throw new Error(`Opțiunile extra duplicate nu sunt permise pentru ${item.dish_id}.`);
-          }
-
-          for (const extraId of item.extras) {
-            const extra = getExtra.get(extraId);
-            if (!extra) {
-              throw new Error(`Opțiunea extra ${extraId} nu există.`);
-            }
-            itemExtras.push({ id: extra.id, name: extra.name, price: extra.price });
-            itemTotal += extra.price * qty;
-            requiredStock[extra.ingredient_id] = (requiredStock[extra.ingredient_id] || 0) + (extra.quantity * qty);
-          }
-        }
-
-        serverCalculatedTotal += itemTotal;
-        processedItems.push({
-          dish_id: dish.id,
-          name: dish.name,
-          quantity: qty,
-          extras: itemExtras,
-          item_price: itemTotal
-        });
-      }
+      // 1. Calcul stoc necesar și prețuri/oferte autoritare pe server
+      const computed = this._prepareOrderComputation({ items, evaluationDate });
+      const { processedItems, requiredStock, discountTotal, finalTotal, appliedOffers } = computed;
 
       // 2. Verificare atomică a disponibilității stocului pentru fiecare ingredient
       let stockAvailabilityMaybeChanged = false;
@@ -365,7 +642,7 @@ class RestaurantDB {
         }
       }
 
-      // 3. Decrementare stocuri ingrediente
+      // 3. Decrementare stocuri ingrediente (inclusiv pentru rezervarea temporară de 10 min)
       const updateStock = this.db.prepare('UPDATE ingredients SET current_stock = current_stock - ? WHERE id = ?');
       for (const [ingId, reqQty] of Object.entries(requiredStock)) {
         updateStock.run(reqQty, ingId);
@@ -373,22 +650,44 @@ class RestaurantDB {
 
       // 4. Inserare comandă cu total calculat strict de server (D-004, D-008)
       const orderId = `ord-${crypto.randomUUID()}`;
-      const now = Date.now();
-      const isOnlinePaid = pay_online === true;
+      const isConfirmed = confirm !== false;
+      const status = isConfirmed ? 'plasată' : 'neconfirmată';
+      const reservationExpiresAt = isConfirmed ? null : (now + reservationTtlMs);
+      const isOnlinePaid = isConfirmed && pay_online === true;
       const paymentStatus = isOnlinePaid ? 'achitată' : 'neachitată';
       const paymentMethod = isOnlinePaid ? 'Online' : null;
       const paymentId = isOnlinePaid ? `pay-${crypto.randomUUID()}` : null;
       const paidAt = isOnlinePaid ? now : null;
 
       this.db.prepare(`
-        INSERT INTO orders (id, table_number, status, total_price, placed_at, paid_at, payment_status, payment_method, payment_id)
-        VALUES (?, ?, 'plasată', ?, ?, ?, ?, ?, ?)
-      `).run(orderId, table_number, serverCalculatedTotal, now, paidAt, paymentStatus, paymentMethod, paymentId);
+        INSERT INTO orders (
+          id, table_number, status, total_price, placed_at, paid_at,
+          payment_status, payment_method, payment_id, reservation_expires_at,
+          discount_total, applied_offers
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        orderId,
+        table_number,
+        status,
+        finalTotal,
+        now,
+        paidAt,
+        paymentStatus,
+        paymentMethod,
+        paymentId,
+        reservationExpiresAt,
+        discountTotal,
+        JSON.stringify(appliedOffers)
+      );
 
       // Inserare articole comandă
       const insertItem = this.db.prepare(`
-        INSERT INTO order_items (id, order_id, dish_id, quantity, selected_extras, item_price)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO order_items (
+          id, order_id, dish_id, quantity, selected_extras, item_price,
+          omitted_ingredients, applied_offer, discount_amount
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
       for (let i = 0; i < processedItems.length; i++) {
@@ -399,36 +698,54 @@ class RestaurantDB {
           it.dish_id,
           it.quantity,
           JSON.stringify(it.extras),
-          it.item_price
+          it.item_price,
+          JSON.stringify(it.omitted_ingredients || []),
+          it.applied_offer ? JSON.stringify(it.applied_offer) : null,
+          it.discount_amount || 0
         );
+      }
+
+      if (!isConfirmed) {
+        const insertRes = this.db.prepare(`
+          INSERT INTO stock_reservations (order_id, ingredient_id, quantity, expires_at)
+          VALUES (?, ?, ?, ?)
+        `);
+        for (const [ingId, reqQty] of Object.entries(requiredStock)) {
+          insertRes.run(orderId, ingId, reqQty, reservationExpiresAt);
+        }
       }
 
       if (isOnlinePaid) {
         this.db.prepare(`
           INSERT INTO payments (id, table_number, order_ids, payment_method, total_amount, pdf_receipt_path, paid_at)
           VALUES (?, ?, ?, 'Online', ?, NULL, ?)
-        `).run(paymentId, table_number, JSON.stringify([orderId]), serverCalculatedTotal, now);
+        `).run(paymentId, table_number, JSON.stringify([orderId]), finalTotal, now);
       }
 
-      // 5. Actualizare stare masă -> ocupată dacă era liberă sau rezervată (chiar și la plată online, masa rămâne ocupată până la servire)
-      this.db.prepare(`
-        UPDATE tables 
-        SET status = 'ocupată' 
-        WHERE table_number = ? AND status IN ('liberă', 'rezervată')
-      `).run(table_number);
+      // 5. Actualizare stare masă -> ocupată doar la confirmarea comenzii
+      if (isConfirmed) {
+        this.db.prepare(`
+          UPDATE tables 
+          SET status = 'ocupată' 
+          WHERE table_number = ? AND status IN ('liberă', 'rezervată')
+        `).run(table_number);
+      }
 
       this.db.exec('COMMIT');
 
       return {
         order_id: orderId,
         table_number,
-        status: 'plasată',
-        total_price: serverCalculatedTotal,
+        status,
+        total_price: finalTotal,
+        discount_total: discountTotal,
+        applied_offers: appliedOffers,
         placed_at: now,
         paid_at: paidAt,
         payment_status: paymentStatus,
         payment_method: paymentMethod,
         payment_id: paymentId,
+        reservation_expires_at: reservationExpiresAt,
         stock_depleted: stockAvailabilityMaybeChanged,
         items: processedItems
       };
@@ -436,6 +753,145 @@ class RestaurantDB {
       this.db.exec('ROLLBACK');
       throw err;
     }
+  }
+
+  /**
+   * Confirmă o comandă neconfirmată aflată încă în fereastra de 10 minute,
+   * eliberând intrările din stock_reservations și trimițând comanda către KDS ('plasată').
+   */
+  confirmOrderReservation(orderId, { pay_online = false } = {}) {
+    if (pay_online !== undefined && typeof pay_online !== 'boolean') {
+      throw new Error("Parametrul 'pay_online' trebuie să fie boolean (true sau false).");
+    }
+
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const now = Date.now();
+      this._expireStaleReservationsInTx(now);
+
+      const ord = this.db.prepare(`
+        SELECT id, table_number, status, total_price, reservation_expires_at, discount_total, applied_offers
+        FROM orders
+        WHERE id = ?
+      `).get(orderId);
+
+      if (!ord) {
+        const notFoundErr = new Error(`Comanda cu ID-ul ${orderId} nu a fost găsită.`);
+        notFoundErr.code = 'NOT_FOUND';
+        throw notFoundErr;
+      }
+      if (ord.status === 'expirată') {
+        const expErr = new Error('Rezervarea temporară de 10 minute a expirat, iar stocul a fost eliberat.');
+        expErr.code = 'RESERVATION_EXPIRED';
+        throw expErr;
+      }
+      if (ord.status !== 'neconfirmată') {
+        const invErr = new Error(`Comanda ${orderId} are deja starea "${ord.status}" și nu mai poate fi confirmată.`);
+        invErr.code = 'INVALID_STATE';
+        throw invErr;
+      }
+
+      this.db.prepare('DELETE FROM stock_reservations WHERE order_id = ?').run(orderId);
+
+      const isOnlinePaid = pay_online === true;
+      const paymentStatus = isOnlinePaid ? 'achitată' : 'neachitată';
+      const paymentMethod = isOnlinePaid ? 'Online' : null;
+      const paymentId = isOnlinePaid ? `pay-${crypto.randomUUID()}` : null;
+      const paidAt = isOnlinePaid ? now : null;
+
+      this.db.prepare(`
+        UPDATE orders
+        SET status = 'plasată',
+            placed_at = ?,
+            reservation_expires_at = NULL,
+            payment_status = ?,
+            payment_method = ?,
+            payment_id = ?,
+            paid_at = ?
+        WHERE id = ?
+      `).run(now, paymentStatus, paymentMethod, paymentId, paidAt, orderId);
+
+      if (isOnlinePaid) {
+        this.db.prepare(`
+          INSERT INTO payments (id, table_number, order_ids, payment_method, total_amount, pdf_receipt_path, paid_at)
+          VALUES (?, ?, ?, 'Online', ?, NULL, ?)
+        `).run(paymentId, ord.table_number, JSON.stringify([orderId]), ord.total_price, now);
+      }
+
+      this.db.prepare(`
+        UPDATE tables
+        SET status = 'ocupată'
+        WHERE table_number = ? AND status IN ('liberă', 'rezervată')
+      `).run(ord.table_number);
+
+      this.db.exec('COMMIT');
+
+      const confirmedOrder = this.getOrderById(orderId);
+      return {
+        ...confirmedOrder,
+        order_id: confirmedOrder.id
+      };
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  /**
+   * Anulează o comandă neconfirmată și restaurează imediat stocul rezervat.
+   */
+  cancelOrderReservation(orderId) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const now = Date.now();
+      this._expireStaleReservationsInTx(now);
+
+      const ord = this.db.prepare('SELECT id, table_number, status FROM orders WHERE id = ?').get(orderId);
+      if (!ord) {
+        const notFoundErr = new Error(`Comanda cu ID-ul ${orderId} nu a fost găsită.`);
+        notFoundErr.code = 'NOT_FOUND';
+        throw notFoundErr;
+      }
+      if (ord.status === 'expirată') {
+        this.db.exec('COMMIT');
+        return { order_id: orderId, status: 'expirată', stock_restored: false };
+      }
+      if (ord.status !== 'neconfirmată') {
+        const invErr = new Error(`Doar comenzile neconfirmate pot fi anulate (stare curentă: "${ord.status}").`);
+        invErr.code = 'INVALID_STATE';
+        throw invErr;
+      }
+
+      const reservedRows = this.db.prepare('SELECT ingredient_id, quantity FROM stock_reservations WHERE order_id = ?').all(orderId);
+      const restoreStock = this.db.prepare('UPDATE ingredients SET current_stock = current_stock + ? WHERE id = ?');
+      for (const r of reservedRows) {
+        restoreStock.run(r.quantity, r.ingredient_id);
+      }
+      this.db.prepare('DELETE FROM stock_reservations WHERE order_id = ?').run(orderId);
+      this.db.prepare("UPDATE orders SET status = 'anulată', reservation_expires_at = NULL WHERE id = ?").run(orderId);
+
+      this.db.exec('COMMIT');
+      return { order_id: orderId, table_number: ord.table_number, status: 'anulată', stock_restored: reservedRows.length > 0 };
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  /**
+   * Returnează rezervările temporare active (neconfirmate) pentru o masă.
+   */
+  getTablePendingReservations(tableNumber) {
+    this.expireStaleReservations();
+    const rows = this.db.prepare(`
+      SELECT o.id, o.table_number, o.status, o.total_price, o.placed_at, o.ready_at, o.paid_at,
+             o.payment_status, o.payment_method, o.payment_id, o.reservation_expires_at,
+             o.discount_total, o.applied_offers, NULL AS pdf_receipt_path
+      FROM orders o
+      WHERE o.table_number = ? AND o.status = 'neconfirmată'
+      ORDER BY o.placed_at DESC
+    `).all(tableNumber);
+    return this._attachItemsToOrders(rows);
   }
 
   /**
@@ -500,11 +956,12 @@ class RestaurantDB {
    * Returnează lista tuturor meselor (1-12) cu statusul curent și comenzi active.
    */
   getTables() {
+    this.expireStaleReservations();
     const tables = this.db.prepare('SELECT table_number, status, qr_code_url FROM tables ORDER BY table_number ASC').all();
     const activeOrders = this.db.prepare(`
       SELECT id, table_number, status, total_price, placed_at, payment_status, payment_method
       FROM orders 
-      WHERE status != 'achitată'
+      WHERE status IN ('plasată', 'în preparare', 'gata', 'servită')
       ORDER BY placed_at DESC
     `).all();
 
@@ -542,7 +999,7 @@ class RestaurantDB {
           SELECT COUNT(*) AS cnt
           FROM orders
           WHERE table_number = ?
-            AND status != 'achitată'
+            AND status IN ('plasată', 'în preparare', 'gata', 'servită')
             AND (payment_status != 'achitată' OR status IN ('plasată', 'în preparare', 'gata'))
         `).get(table_number);
 
@@ -553,7 +1010,7 @@ class RestaurantDB {
         const activeOrders = this.db.prepare(`
           SELECT COUNT(*) AS cnt
           FROM orders
-          WHERE table_number = ? AND status != 'achitată'
+          WHERE table_number = ? AND status IN ('plasată', 'în preparare', 'gata', 'servită')
         `).get(table_number);
 
         if (activeOrders && activeOrders.cnt > 0) {
@@ -595,7 +1052,8 @@ class RestaurantDB {
       const chunk = orderIds.slice(i, i + CHUNK_SIZE);
       const placeholders = chunk.map(() => '?').join(',');
       const chunkItems = this.db.prepare(`
-        SELECT oi.id, oi.order_id, oi.dish_id, oi.quantity, oi.selected_extras, oi.item_price, d.name AS dish_name
+        SELECT oi.id, oi.order_id, oi.dish_id, oi.quantity, oi.selected_extras, oi.item_price,
+               oi.omitted_ingredients, oi.applied_offer, oi.discount_amount, d.name AS dish_name
         FROM order_items oi
         JOIN dishes d ON d.id = oi.dish_id
         WHERE oi.order_id IN (${placeholders})
@@ -603,23 +1061,38 @@ class RestaurantDB {
 
       for (const it of chunkItems) {
         if (!itemsByOrderId[it.order_id]) itemsByOrderId[it.order_id] = [];
+        let parsedOffer = null;
+        if (it.applied_offer) {
+          try { parsedOffer = JSON.parse(it.applied_offer); } catch {}
+        }
         itemsByOrderId[it.order_id].push({
           id: it.id,
           dish_id: it.dish_id,
           dish_name: it.dish_name,
           quantity: it.quantity,
           item_price: it.item_price,
-          extras: JSON.parse(it.selected_extras || '[]')
+          extras: JSON.parse(it.selected_extras || '[]'),
+          omitted_ingredients: JSON.parse(it.omitted_ingredients || '[]'),
+          applied_offer: parsedOffer,
+          discount_amount: Number(it.discount_amount || 0)
         });
       }
     }
 
-    return orders.map(ord => ({
-      ...ord,
-      payment_status: ord.payment_status || (ord.status === 'achitată' ? 'achitată' : 'neachitată'),
-      pdf_url: ord.pdf_receipt_path ? `/receipts/${ord.pdf_receipt_path}` : null,
-      items: itemsByOrderId[ord.id] || []
-    }));
+    return orders.map(ord => {
+      let parsedOffers = [];
+      if (ord.applied_offers) {
+        try { parsedOffers = JSON.parse(ord.applied_offers); } catch {}
+      }
+      return {
+        ...ord,
+        discount_total: Number(ord.discount_total || 0),
+        applied_offers: parsedOffers,
+        payment_status: ord.payment_status || (ord.status === 'achitată' ? 'achitată' : 'neachitată'),
+        pdf_url: ord.pdf_receipt_path ? `/receipts/${ord.pdf_receipt_path}` : null,
+        items: itemsByOrderId[ord.id] || []
+      };
+    });
   }
 
   /**
@@ -628,15 +1101,15 @@ class RestaurantDB {
   getOrderCounts() {
     const row = this.db.prepare(`
       SELECT
-        COUNT(*) AS total,
-        COALESCE(SUM(CASE WHEN status != 'achitată' THEN 1 ELSE 0 END), 0) AS active,
+        SUM(CASE WHEN status NOT IN ('neconfirmată', 'expirată', 'anulată') THEN 1 ELSE 0 END) AS total,
+        COALESCE(SUM(CASE WHEN status IN ('plasată', 'în preparare', 'gata', 'servită') THEN 1 ELSE 0 END), 0) AS active,
         COALESCE(SUM(CASE WHEN payment_status = 'achitată' THEN 1 ELSE 0 END), 0) AS paid
       FROM orders
     `).get();
     return {
-      total: row ? Number(row.total) : 0,
-      active: row ? Number(row.active) : 0,
-      paid: row ? Number(row.paid) : 0
+      total: row ? Number(row.total || 0) : 0,
+      active: row ? Number(row.active || 0) : 0,
+      paid: row ? Number(row.paid || 0) : 0
     };
   }
 
@@ -646,7 +1119,7 @@ class RestaurantDB {
   getPublicStats() {
     const tablesRow = this.db.prepare('SELECT COUNT(*) AS cnt FROM tables').get();
     const dishesRow = this.db.prepare('SELECT COUNT(*) AS cnt FROM dishes').get();
-    const activeRow = this.db.prepare("SELECT COUNT(*) AS cnt FROM orders WHERE status != 'achitată'").get();
+    const activeRow = this.db.prepare("SELECT COUNT(*) AS cnt FROM orders WHERE status IN ('plasată', 'în preparare', 'gata', 'servită')").get();
     return {
       tables_count: tablesRow ? Number(tablesRow.cnt) : 0,
       dishes_count: dishesRow ? Number(dishesRow.cnt) : 0,
@@ -660,7 +1133,8 @@ class RestaurantDB {
   getOrders({ status, table_number, activeOnly, unpaidOnly, payment_status, payment_method, sort, limit, offset } = {}) {
     let sql = `
       SELECT o.id, o.table_number, o.status, o.total_price, o.placed_at, o.ready_at, o.paid_at,
-             o.payment_status, o.payment_method, o.payment_id, p.pdf_receipt_path
+             o.payment_status, o.payment_method, o.payment_id, o.reservation_expires_at,
+             o.discount_total, o.applied_offers, p.pdf_receipt_path
       FROM orders o
       LEFT JOIN payments p ON p.id = o.payment_id
       WHERE 1=1
@@ -668,14 +1142,16 @@ class RestaurantDB {
     const params = [];
 
     if (activeOnly) {
-      sql += " AND o.status != 'achitată'";
+      sql += " AND o.status IN ('plasată', 'în preparare', 'gata', 'servită')";
     }
     if (unpaidOnly) {
-      sql += " AND o.status != 'achitată' AND o.payment_status != 'achitată'";
+      sql += " AND o.status IN ('plasată', 'în preparare', 'gata', 'servită') AND o.payment_status != 'achitată'";
     }
     if (status) {
       sql += ' AND o.status = ?';
       params.push(status);
+    } else if (!activeOnly && !unpaidOnly) {
+      sql += " AND o.status NOT IN ('neconfirmată', 'expirată', 'anulată')";
     }
     if (payment_status) {
       sql += ' AND o.payment_status = ?';
@@ -711,7 +1187,8 @@ class RestaurantDB {
   getOrderById(orderId) {
     const ord = this.db.prepare(`
       SELECT o.id, o.table_number, o.status, o.total_price, o.placed_at, o.ready_at, o.paid_at,
-             o.payment_status, o.payment_method, o.payment_id, p.pdf_receipt_path
+             o.payment_status, o.payment_method, o.payment_id, o.reservation_expires_at,
+             o.discount_total, o.applied_offers, p.pdf_receipt_path
       FROM orders o
       LEFT JOIN payments p ON p.id = o.payment_id
       WHERE o.id = ?
@@ -808,7 +1285,7 @@ class RestaurantDB {
       const unpaidOrders = this.db.prepare(`
         SELECT id, status, total_price 
         FROM orders 
-        WHERE table_number = ? AND status != 'achitată' AND payment_status != 'achitată'
+        WHERE table_number = ? AND status IN ('plasată', 'în preparare', 'gata', 'servită') AND payment_status != 'achitată'
       `).all(table_number);
 
       if (unpaidOrders.length === 0) {
@@ -876,7 +1353,7 @@ class RestaurantDB {
           this.db.prepare(`
             UPDATE orders
             SET status = 'achitată'
-            WHERE table_number = ? AND payment_status = 'achitată' AND status != 'achitată'
+            WHERE table_number = ? AND payment_status = 'achitată' AND status IN ('plasată', 'în preparare', 'gata', 'servită')
           `).run(table_number);
           this.db.prepare("UPDATE tables SET status = 'liberă' WHERE table_number = ?").run(table_number);
           tableFreed = true;
@@ -1222,6 +1699,7 @@ class RestaurantDB {
     try {
       this.db.exec(`
         DELETE FROM ab_events;
+        DELETE FROM stock_reservations;
         DELETE FROM resource_slots;
         DELETE FROM order_items;
         DELETE FROM orders;
