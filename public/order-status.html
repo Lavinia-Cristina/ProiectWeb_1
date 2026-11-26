@@ -243,13 +243,36 @@
 
       <!-- Detalii Consum Masă -->
       <div class="order-box" id="orders-details-box">
-        <div class="order-box-title">Consumație Masă</div>
+        <div class="order-box-title" style="display:flex; justify-content:space-between; align-items:center;">
+          <span>Consumație Masă</span>
+          <span id="order-payment-badge" class="badge badge-info" style="display:none;"></span>
+        </div>
         <div id="items-list">
           <div style="color:var(--color-text-muted); font-size:13px;">Se verifică comenzile active...</div>
         </div>
+        <div id="paid-online-summary-row" style="display:none; justify-content:space-between; font-size:12px; color:var(--color-success); padding-top:6px;">
+          <span>Achitat online anterior:</span>
+          <strong id="paid-online-val">0,00 lei</strong>
+        </div>
         <div class="total-row">
-          <span>Total de plată</span>
+          <span>Total rămas de plată</span>
           <span id="server-total-val">0,00 lei</span>
+        </div>
+        <div id="status-pay-online-section" style="display:none; margin-top:12px; border-top:1px dashed var(--color-border); padding-top:12px;">
+          <button type="button" class="btn btn-primary" style="width:100%; padding:10px; font-size:13px;" onclick="toggleStatusOnlineForm()">
+            💳 Plătește Nota Online cu Cardul
+          </button>
+          <div id="status-online-form-wrap" style="display:none; margin-top:10px;">
+            <div id="status-online-card-container"></div>
+            <button type="button" class="btn btn-primary" style="width:100%; margin-top:8px; padding:10px; font-size:13px;" onclick="payStatusBillOnline()">
+              ✓ Confirmă Plata Online
+            </button>
+          </div>
+        </div>
+        <div id="status-bill-pdf-wrap" style="display:none; margin-top:10px; text-align:center;">
+          <a id="status-bill-pdf-link" href="#" target="_blank" class="btn btn-secondary" style="width:100%; font-size:12px;">
+            📥 Descarcă Nota de Plată PDF
+          </a>
         </div>
       </div>
 
@@ -271,13 +294,13 @@
     const urlParams = new URLSearchParams(window.location.search);
     let tableNumber = 1;
 
-    // Sincronizare automată: citește din localStorage sau URL
+    // Sincronizare automată: citește din URL sau localStorage
     const storedTable = localStorage.getItem('kt_selected_table');
     const urlTable = urlParams.get('masa');
-    if (storedTable) {
-      tableNumber = parseInt(storedTable, 10);
-    } else if (urlTable) {
+    if (urlTable) {
       tableNumber = parseInt(urlTable, 10);
+    } else if (storedTable) {
+      tableNumber = parseInt(storedTable, 10);
     }
     if (isNaN(tableNumber) || tableNumber < 1 || tableNumber > 12) tableNumber = 1;
     localStorage.setItem('kt_selected_table', tableNumber);
@@ -296,18 +319,22 @@
 
     syncStatusTableUI();
 
-    // Sincronizare inițială cu serverul dacă clientul a selectat altă masă
-    fetch('/api/client-table')
-      .then(res => res.json())
-      .then(data => {
-        if (data.success && data.table_number && data.table_number !== tableNumber) {
-          tableNumber = data.table_number;
-          localStorage.setItem('kt_selected_table', tableNumber);
-          syncStatusTableUI();
-          loadOrderStatus();
-        }
-      })
-      .catch(() => {});
+    // Sincronizare inițială: dacă nu există ?masa= în URL, sincronizăm masa înainte de primul fetch
+    if (!urlTable) {
+      fetch('/api/client-table')
+        .then(res => res.json())
+        .then(data => {
+          if (data.success && data.table_number && data.table_number !== tableNumber) {
+            tableNumber = data.table_number;
+            localStorage.setItem('kt_selected_table', tableNumber);
+            syncStatusTableUI();
+          }
+        })
+        .catch(() => {})
+        .finally(() => loadOrderStatus());
+    } else {
+      loadOrderStatus();
+    }
 
     // Ascultă modificările de masă via SSE (când clientul schimbă masa pe orice dispozitiv)
     sseClient.on('client:table_selected', (ev) => {
@@ -332,6 +359,47 @@
       }
     });
 
+    let lastPaidPdfUrl = null;
+
+    function toggleStatusOnlineForm() {
+      const wrap = document.getElementById('status-online-form-wrap');
+      const container = document.getElementById('status-online-card-container');
+      if (wrap.style.display === 'none') {
+        if (!container.innerHTML) {
+          container.innerHTML = buildOnlineCardFieldsHtml('status');
+        }
+        wrap.style.display = 'block';
+      } else {
+        wrap.style.display = 'none';
+      }
+    }
+
+    async function payStatusBillOnline() {
+      const cardCheck = validateOnlineCardFields('status');
+      if (!cardCheck.valid) {
+        showToast(cardCheck.error, 'error');
+        return;
+      }
+      try {
+        const res = await fetch('/api/payments/online', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ table_number: tableNumber })
+        });
+        const data = await res.json();
+        if (data.success) {
+          lastPaidPdfUrl = data.pdf_url;
+          document.getElementById('status-online-form-wrap').style.display = 'none';
+          showToast(`✓ Nota pentru Masa ${tableNumber} a fost achitată online!`, 'success');
+          scheduleStatusReload();
+        } else {
+          showToast(`Eroare plată: ${data.error}`, 'error');
+        }
+      } catch {
+        showToast('Eroare de rețea la plata online.', 'error');
+      }
+    }
+
     async function loadOrderStatus() {
       try {
         const res = await fetch(`/api/orders/table/${tableNumber}`);
@@ -339,10 +407,25 @@
         
         const itemsList = document.getElementById('items-list');
         const totalSpan = document.getElementById('server-total-val');
+        const payOnlineSection = document.getElementById('status-pay-online-section');
+        const paidRow = document.getElementById('paid-online-summary-row');
+        const paidVal = document.getElementById('paid-online-val');
+        const payBadge = document.getElementById('order-payment-badge');
+        const pdfWrap = document.getElementById('status-bill-pdf-wrap');
+        const pdfLink = document.getElementById('status-bill-pdf-link');
 
         if (!data.success || !data.orders || data.orders.length === 0) {
           itemsList.innerHTML = '<div style="color:var(--color-text-muted); font-size:13px;">Nu există nicio comandă activă pentru această masă. Puteți plasa o comandă din meniu.</div>';
           totalSpan.textContent = '0,00 lei';
+          payOnlineSection.style.display = 'none';
+          paidRow.style.display = 'none';
+          payBadge.style.display = 'none';
+          if (lastPaidPdfUrl) {
+            pdfLink.href = lastPaidPdfUrl;
+            pdfWrap.style.display = 'block';
+          } else {
+            pdfWrap.style.display = 'none';
+          }
           resetStepper();
           return;
         }
@@ -350,22 +433,52 @@
         // Afișare articole cumulate
         itemsList.innerHTML = '';
         let highestStatusRank = 1; // 1: plasată, 2: în preparare, 3: gata, 4: servită, 5: achitată
+        let latestPdf = lastPaidPdfUrl;
 
         for (const ord of data.orders) {
           // Evaluare status cel mai avansat
           const rank = getStatusRank(ord.status);
           if (rank > highestStatusRank) highestStatusRank = rank;
+          if (ord.pdf_url) latestPdf = ord.pdf_url;
 
+          const isPaid = ord.payment_status === 'achitată';
           for (const it of ord.items) {
             const row = document.createElement('div');
             row.className = 'item-row';
-            const extrasStr = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => e.name).join(', ')})` : '';
+            const extrasStr = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')})` : '';
+            const paidTag = isPaid ? ' <span style="font-size:10px; color:var(--color-success); font-weight:700;">[Achitată Online]</span>' : '';
             row.innerHTML = `
-              <span>${it.quantity}x ${it.dish_name || it.dish_id}${extrasStr}</span>
+              <span>${it.quantity}x ${escapeHtml(it.dish_name || it.dish_id)}${extrasStr}${paidTag}</span>
               <strong>${Number(it.item_price).toFixed(2).replace('.', ',')} lei</strong>
             `;
             itemsList.appendChild(row);
           }
+        }
+
+        const paidOnlineAmt = Number(data.paid_online_amount || 0);
+        if (paidOnlineAmt > 0) {
+          paidRow.style.display = 'flex';
+          paidVal.textContent = paidOnlineAmt.toFixed(2).replace('.', ',') + ' lei';
+        } else {
+          paidRow.style.display = 'none';
+        }
+
+        const hasUnpaid = data.unpaid_orders && data.unpaid_orders.length > 0;
+        payOnlineSection.style.display = hasUnpaid ? 'block' : 'none';
+        payBadge.style.display = 'inline-flex';
+        if (hasUnpaid) {
+          payBadge.textContent = 'Neachitată';
+          payBadge.className = 'badge badge-warning';
+        } else {
+          payBadge.textContent = '✓ Achitată Online';
+          payBadge.className = 'badge badge-success';
+        }
+
+        if (latestPdf) {
+          pdfLink.href = latestPdf;
+          pdfWrap.style.display = 'block';
+        } else {
+          pdfWrap.style.display = 'none';
         }
 
         totalSpan.textContent = Number(data.total_amount).toFixed(2).replace('.', ',') + ' lei';
@@ -420,23 +533,25 @@
       }
     }
 
-    loadOrderStatus();
+    const scheduleStatusReload = debounce(loadOrderStatus, 180);
 
     // Actualizare live prin SSE
     sseClient.on('order:new', (ord) => {
-      if (ord.table_number === tableNumber) loadOrderStatus();
+      if (ord && ord.table_number === tableNumber) scheduleStatusReload();
     });
     sseClient.on('order:status', (ev) => {
-      if (!ev || !ev.updated || ev.updated.table_number === tableNumber) {
-        loadOrderStatus();
+      if (!ev || ev.table_number === tableNumber || (ev.updated && ev.updated.table_number === tableNumber)) {
+        scheduleStatusReload();
       }
     });
     sseClient.on('payment:done', (p) => {
-      if (p.table_number === tableNumber) {
-        showToast('Masa a fost achitată. Vă mulțumim!', 'success');
-        loadOrderStatus();
+      if (p && p.table_number === tableNumber) {
+        if (p.pdf_url) lastPaidPdfUrl = p.pdf_url;
+        showToast('Plata a fost înregistrată. Vă mulțumim!', 'success');
+        scheduleStatusReload();
       }
     });
+    sseClient.on('system:reset', scheduleStatusReload);
   </script>
 </body>
 </html>

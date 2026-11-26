@@ -2,13 +2,22 @@ User-agent: *
 Allow: /
 Allow: /index.html
 Allow: /client-menu.html
+Allow: /menu
 Disallow: /kds.html
+Disallow: /kds
 Disallow: /cashier.html
+Disallow: /cashier
 Disallow: /admin.html
+Disallow: /admin
 Disallow: /waiter.html
+Disallow: /waiter
 Disallow: /monitor.html
+Disallow: /monitor
 Disallow: /qr-tables.html
+Disallow: /qr-tables
 Disallow: /order-status.html
+Disallow: /order-status
+Disallow: /receipts/
 Disallow: /api/
 
 Sitemap: https://restaurantkontiki.ro/sitemap.xml

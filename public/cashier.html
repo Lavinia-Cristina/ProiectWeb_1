@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
-  <title>Ecran Casă / Încasare & Bon Fiscal · Restaurant Kon Tiki</title>
+  <title>Ecran Casă / Încasare & Notă de Plată · Restaurant Kon Tiki</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:wght@400;600;700&display=swap" rel="stylesheet">
@@ -50,6 +50,10 @@
       overflow-y: auto;
     }
     .table-row-item {
+      width: 100%;
+      text-align: left;
+      font-family: inherit;
+      color: inherit;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -68,7 +72,7 @@
     .table-row-item.has-unpaid {
       border-left: 5px solid var(--color-warning);
     }
-    /* Bon Fiscal Detalii */
+    /* Notă de Plată Previzualizare */
     .receipt-preview {
       background: var(--color-surface-subtle);
       border: 1px dashed var(--color-border);
@@ -85,6 +89,16 @@
       border-bottom: 1px dashed var(--color-border);
       padding-bottom: var(--space-xs);
       margin-bottom: var(--space-xs);
+    }
+    .online-paid-notice {
+      background: var(--color-surface-subtle);
+      border: 1px solid var(--color-success);
+      border-left: 4px solid var(--color-success);
+      border-radius: var(--radius-sm);
+      padding: var(--space-xs) var(--space-sm);
+      font-size: 12px;
+      color: var(--color-text);
+      display: none;
     }
     .payment-options {
       display: grid;
@@ -132,53 +146,77 @@
       flex-direction: column;
       gap: var(--space-md);
     }
+    /* Zonă dedicată printării Notei de Plată */
+    #print-only-bill {
+      display: none;
+    }
+    @media print {
+      body * { visibility: hidden !important; }
+      #print-only-bill, #print-only-bill * { visibility: visible !important; }
+      #print-only-bill {
+        display: block !important;
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 80mm;
+        padding: 12px;
+        font-family: monospace;
+        font-size: 12px;
+        color: #000000;
+        background: #ffffff;
+      }
+    }
   </style>
 </head>
 <body>
 
   <!-- Top Bar -->
-  <nav class="top-navbar">
-    <div style="display:flex; align-items:center; gap:var(--space-md);">
-      <a href="/" class="brand-title">🍲 Restaurant Kon Tiki</a>
-      <span class="badge badge-info">Ecran Casă / Încasare</span>
-    </div>
-    <div class="nav-links">
-      <a href="/kds.html" class="nav-link">Bucătărie (KDS)</a>
-      <a href="/waiter.html" class="nav-link">Ospătar</a>
-      <a href="/monitor.html" class="nav-link">Monitor</a>
-      <button class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Comută tema">
-        <span id="theme-toggle-label">🌙 Temă</span>
-      </button>
-    </div>
-  </nav>
+  <header>
+    <nav class="top-navbar" aria-label="Navigare principală">
+      <div style="display:flex; align-items:center; gap:var(--space-md);">
+        <a href="/" class="brand-title">🍲 Restaurant Kon Tiki</a>
+        <span class="badge badge-info">Ecran Casă / Încasare</span>
+      </div>
+      <div class="nav-links">
+        <a href="/kds.html" class="nav-link">Bucătărie (KDS)</a>
+        <a href="/waiter.html" class="nav-link">Ospătar</a>
+        <a href="/admin.html" class="nav-link">Admin & Comenzi</a>
+        <a href="/monitor.html" class="nav-link">Monitor</a>
+        <button class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Comută tema">
+          <span id="theme-toggle-label">🌙 Temă</span>
+        </button>
+      </div>
+    </nav>
+  </header>
 
-  <div class="cashier-layout">
+  <main class="cashier-layout">
 
     <!-- Panou Stânga: Mesele 1-12 și Sume de Încasat -->
-    <div class="panel">
+    <section class="panel" aria-label="Mese în sală">
       <div class="panel-heading">
-        <span>Mese în Sală (1 - 12)</span>
-        <button class="btn btn-secondary" style="padding:4px 8px; font-size:11px;" onclick="loadCashierData()">🔄 Reîmprospătează</button>
+        <div style="font-size:18px; font-weight:700; margin:0;">Mese în Sală (1 - 12)</div>
+        <button type="button" class="btn btn-secondary" style="padding:4px 8px; font-size:11px;" onclick="loadCashierData()">🔄 Reîmprospătează</button>
       </div>
       <div class="tables-list" id="cashier-tables-list">
         <!-- Populat dinamic -->
       </div>
-    </div>
+    </section>
 
-    <!-- Panou Dreapta: Detalii Consum & Încasare Masă (D-004, D-006) -->
-    <div class="panel">
+    <!-- Panou Dreapta: Detalii Consum & Emitere Notă de Plată (D-007, D-008) -->
+    <section class="panel" aria-label="Detalii Notă de Plată">
       <div class="panel-heading">
-        <span id="selected-table-title">Încasare Masa 1</span>
+        <h1 id="selected-table-title" style="font-size:18px; margin:0;">Notă de Plată · Masa 1</h1>
         <span class="badge badge-warning" id="table-badge-status">Ocupată</span>
       </div>
 
-      <!-- Bon Fiscal Previzualizare -->
+      <div id="online-paid-notice" class="online-paid-notice"></div>
+
+      <!-- Notă de Plată Previzualizare -->
       <div class="receipt-preview" id="receipt-preview-box">
         <div class="receipt-header">
           <strong>RESTAURANT KON TIKI</strong><br>
-          CUI: RO48920114 · J40/1234/2026<br>
-          Str. Restaurantului nr. 12<br>
-          BON FISCAL CONSOLIDAT
+          Str. Restaurantului nr. 12, Sector 1<br>
+          <strong>NOTĂ DE PLATĂ CONSOLIDATĂ</strong>
         </div>
         <div id="receipt-items-container">
           <!-- Populat dinamic -->
@@ -191,41 +229,44 @@
 
       <!-- Selectare Metodă Plată -->
       <div>
-        <div style="font-size: 13px; font-weight: 700; margin-bottom: 8px;">Selectează Metoda de Plată:</div>
+        <div style="font-size: 13px; font-weight: 700; margin-bottom: 8px;">Selectează Metoda de Plată la Casă:</div>
         <div class="payment-options">
-          <div class="payment-card selected" id="method-card" onclick="selectPaymentMethod('Card')">
+          <button type="button" class="payment-card selected" id="method-card" aria-pressed="true" onclick="selectPaymentMethod('Card')">
             💳 Card (POS Fizic)
-          </div>
-          <div class="payment-card" id="method-cash" onclick="selectPaymentMethod('Numerar')">
+          </button>
+          <button type="button" class="payment-card" id="method-cash" aria-pressed="false" onclick="selectPaymentMethod('Numerar')">
             💵 Numerar
-          </div>
+          </button>
         </div>
       </div>
 
-      <!-- Buton Procesare Plată & Emitere Bon Fiscal PDF -->
-      <button class="btn btn-primary" id="btn-process-payment" style="padding:14px; font-size:15px;" onclick="executePayment()">
-        🖨️ Încasează & Emite Bon Fiscal PDF
-      </button>
+      <!-- Acțiuni Printare & Încasare Notă de Plată -->
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button class="btn btn-primary" id="btn-process-payment" style="padding:14px; font-size:15px;" onclick="executePayment()">
+          🖨️ Încasează & Printează Nota de Plată
+        </button>
+        <button class="btn btn-secondary" id="btn-print-preview" style="padding:10px; font-size:13px;" onclick="printCurrentPreview()">
+          🧾 Previzualizează / Printează Nota Neachitată
+        </button>
+      </div>
 
-      <!-- Buton Re-afișare Chitanță Veche / Ultimul Bon -->
-      <button class="btn btn-secondary" id="btn-reopen-receipt" style="padding:11px; font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:8px;" onclick="reopenOldReceipt()">
-        🧾 Chitanță Veche (Re-tipărește Ultimul Bon)
-      </button>
+    </section>
 
-    </div>
+  </main>
 
-  </div>
-
-  <!-- Modal Confirmare Plată & Descărcare PDF -->
-  <div class="modal-overlay" id="payment-success-modal">
+  <!-- Modal Confirmare Plată & Printare / Descărcare Notă de Plată -->
+  <div class="modal-overlay" id="payment-success-modal" role="dialog" aria-modal="true" aria-labelledby="modal-payment-title">
     <div class="modal-box">
       <div style="font-size: 40px;">🧾</div>
-      <h2 id="modal-payment-title" style="font-family: var(--font-heading); color: var(--color-success); font-size: 22px;">Plată Înregistrată cu Succes!</h2>
+      <h2 id="modal-payment-title" style="font-family: var(--font-heading); color: var(--color-success); font-size: 22px;">Notă de Plată Emisă cu Succes!</h2>
       <p id="modal-payment-summary" style="color: var(--color-text-muted); font-size: 14px;"></p>
       
       <div style="display:flex; flex-direction:column; gap:8px;">
-        <a id="btn-download-pdf" href="#" target="_blank" class="btn btn-primary" style="padding:12px;">
-          📥 Descarcă Bon Fiscal PDF Oficial
+        <button type="button" class="btn btn-primary" style="padding:12px;" onclick="printLastBill()">
+          🖨️ Printează Nota de Plată
+        </button>
+        <a id="btn-download-pdf" href="#" target="_blank" class="btn btn-secondary" style="padding:12px;">
+          📥 Descarcă Notă de Plată PDF
         </a>
         <button class="btn btn-secondary" onclick="closeModal()">
           Închide & Revino la Mese
@@ -234,18 +275,8 @@
     </div>
   </div>
 
-  <!-- Panou Istoric Încasări Recente & Re-tipărire Bonuri -->
-  <div style="max-width:1200px; margin: 0 auto; padding: 0 var(--space-md) var(--space-xl);">
-    <div class="panel">
-      <div class="panel-heading">
-        <span>🧾 Istoric Încasări Recente & Re-tipărire Bonuri</span>
-        <button class="btn btn-secondary" style="font-size:12px; padding:4px 10px;" onclick="loadRecentPayments()">↻ Reîmprospătează</button>
-      </div>
-      <div id="recent-payments-container" style="display:flex; flex-direction:column; gap:8px; max-height:240px; overflow-y:auto;">
-        <div style="color:var(--color-text-muted); font-size:13px; text-align:center; padding:15px;">Se încarcă istoricul bonurilor...</div>
-      </div>
-    </div>
-  </div>
+  <!-- Conținut pregătit pentru @media print -->
+  <div id="print-only-bill"></div>
 
   <script src="/js/app.js"></script>
   <script>
@@ -253,10 +284,11 @@
     let selectedMethod = 'Card';
     let currentTableOrders = [];
     let currentTableTotal = 0;
+    let lastBillSnapshotHtml = '';
 
     async function loadCashierData() {
       try {
-        const res = await fetch('/api/tables');
+        const res = await staffFetch('/api/tables?staff=1');
         const data = await res.json();
         if (data.success) {
           renderTablesList(data.tables);
@@ -272,9 +304,13 @@
       container.innerHTML = '';
 
       for (const t of tables) {
-        const item = document.createElement('div');
+        const item = document.createElement('button');
+        item.type = 'button';
         const activeCount = t.active_orders ? t.active_orders.length : 0;
-        item.className = `table-row-item ${t.table_number === activeTable ? 'active' : ''} ${activeCount > 0 ? 'has-unpaid' : ''}`;
+        const unpaidCount = typeof t.unpaid_orders_count === 'number' ? t.unpaid_orders_count : activeCount;
+        const isActive = t.table_number === activeTable;
+        item.className = `table-row-item ${isActive ? 'active' : ''} ${unpaidCount > 0 ? 'has-unpaid' : ''}`;
+        item.setAttribute('aria-pressed', isActive ? 'true' : 'false');
         item.onclick = () => {
           activeTable = t.table_number;
           renderTablesList(tables);
@@ -282,13 +318,20 @@
         };
 
         let badge = `<span class="badge badge-success">Liberă</span>`;
-        if (t.status === 'ocupată') badge = `<span class="badge badge-warning">${activeCount} comenzi</span>`;
-        if (t.status === 'rezervată') badge = `<span class="badge badge-info">Rezervată</span>`;
+        if (unpaidCount > 0) {
+          badge = `<span class="badge badge-warning">${unpaidCount} neachitate</span>`;
+        } else if (activeCount > 0) {
+          badge = `<span class="badge badge-info">Achitată Online</span>`;
+        } else if (t.status === 'rezervată') {
+          badge = `<span class="badge badge-info">Rezervată</span>`;
+        } else if (t.status === 'ocupată') {
+          badge = `<span class="badge badge-warning">Ocupată</span>`;
+        }
 
         item.innerHTML = `
           <div>
             <strong>Masa ${t.table_number}</strong>
-            <div style="font-size:11px; color:var(--color-text-muted);">${t.status}</div>
+            <div style="font-size:11px; color:var(--color-text-muted);">${escapeHtml(t.status)}</div>
           </div>
           <div>${badge}</div>
         `;
@@ -296,33 +339,91 @@
       }
     }
 
+    function buildBillHtml(tableNum, orders, totalVal, methodLabel) {
+      let itemsHtml = '';
+      for (const ord of orders) {
+        itemsHtml += `<div style="font-weight:bold; margin-top:6px; border-bottom:1px dotted #999;">Comandă #${escapeHtml(ord.id.slice(-6))}</div>`;
+        for (const it of ord.items) {
+          const extrasStr = (it.extras && it.extras.length > 0) ? ` (+${it.extras.map(e => escapeHtml(e.name)).join(', ')})` : '';
+          itemsHtml += `
+            <div style="display:flex; justify-content:space-between; margin:2px 0;">
+              <span>${it.quantity}x ${escapeHtml(it.dish_name || it.dish_id)}${extrasStr}</span>
+              <span>${Number(it.item_price).toFixed(2)} LEI</span>
+            </div>
+          `;
+        }
+      }
+      const dateStr = new Date().toLocaleString('ro-RO');
+      return `
+        <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:6px; margin-bottom:8px;">
+          <strong>RESTAURANT KON TIKI</strong><br>
+          Str. Restaurantului nr. 12, Sector 1<br>
+          <strong>*** NOTĂ DE PLATĂ ***</strong>
+        </div>
+        <div style="margin-bottom:6px;">
+          Data: ${escapeHtml(dateStr)}<br>
+          Masă: Masa ${tableNum}<br>
+          ${methodLabel ? `Metodă plată: ${escapeHtml(methodLabel)}` : 'Status: De achitat'}
+        </div>
+        <div style="border-top:1px dashed #000; border-bottom:1px dashed #000; padding:6px 0;">
+          ${itemsHtml}
+        </div>
+        <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:14px; margin-top:8px;">
+          <span>TOTAL DE PLATĂ:</span>
+          <span>${Number(totalVal).toFixed(2).replace('.', ',')} LEI</span>
+        </div>
+        <div style="text-align:center; margin-top:10px; font-size:11px;">
+          Vă mulțumim pentru vizită!
+        </div>
+      `;
+    }
+
     async function loadTableDetails(tableNum) {
-      document.getElementById('selected-table-title').textContent = `Încasare Masa ${tableNum}`;
+      document.getElementById('selected-table-title').textContent = `Notă de Plată · Masa ${tableNum}`;
       try {
         const res = await fetch(`/api/orders/table/${tableNum}`);
         const data = await res.json();
         const container = document.getElementById('receipt-items-container');
         const totalSpan = document.getElementById('receipt-total-val');
         const btnPay = document.getElementById('btn-process-payment');
+        const btnPrintPrev = document.getElementById('btn-print-preview');
         const badgeStatus = document.getElementById('table-badge-status');
+        const onlineNotice = document.getElementById('online-paid-notice');
 
-        if (!data.success || !data.orders || data.orders.length === 0) {
-          container.innerHTML = '<div style="text-align:center; padding:20px; color:var(--color-text-muted);">Masa este liberă sau nu are comenzi neachitate.</div>';
+        const unpaidOrders = data.success ? (data.unpaid_orders || []) : [];
+        const allOrders = data.success ? (data.orders || []) : [];
+        const paidOnlineAmt = data.success ? Number(data.paid_online_amount || 0) : 0;
+
+        if (paidOnlineAmt > 0) {
+          onlineNotice.style.display = 'block';
+          onlineNotice.textContent = `✓ Masa ${tableNum} are comenzi achitate online în valoare de ${paidOnlineAmt.toFixed(2).replace('.', ',')} LEI (excluse din totalul de încasat la casă).`;
+        } else {
+          onlineNotice.style.display = 'none';
+        }
+
+        if (unpaidOrders.length === 0) {
+          container.innerHTML = allOrders.length > 0
+            ? '<div style="text-align:center; padding:20px; color:var(--color-success); font-weight:600;">Toate comenzile active ale mesei sunt deja achitate online.</div>'
+            : '<div style="text-align:center; padding:20px; color:var(--color-text-muted);">Masa este liberă sau nu are comenzi neachitate.</div>';
           totalSpan.textContent = '0,00 LEI';
           btnPay.disabled = true;
           btnPay.style.opacity = '0.5';
-          badgeStatus.textContent = 'Fără consumație';
-          badgeStatus.className = 'badge badge-info';
+          btnPrintPrev.disabled = true;
+          btnPrintPrev.style.opacity = '0.5';
+          badgeStatus.textContent = allOrders.length > 0 ? 'Achitată Online' : 'Fără consumație';
+          badgeStatus.className = allOrders.length > 0 ? 'badge badge-info' : 'badge badge-info';
           currentTableOrders = [];
           currentTableTotal = 0;
           return;
         }
 
-        currentTableOrders = data.orders;
+        currentTableOrders = unpaidOrders;
         currentTableTotal = data.total_amount;
         btnPay.disabled = false;
         btnPay.style.opacity = '1';
-        badgeStatus.textContent = `${currentTableOrders.length} comenzi active`;
+        btnPrintPrev.disabled = false;
+        btnPrintPrev.style.opacity = '1';
+        badgeStatus.textContent = `${currentTableOrders.length} comenzi neachitate`;
         badgeStatus.className = 'badge badge-warning';
 
         container.innerHTML = '';
@@ -335,9 +436,9 @@
           for (const it of ord.items) {
             const line = document.createElement('div');
             line.style.cssText = 'display:flex; justify-content:space-between; margin:2px 0;';
-            const extrasStr = (it.extras && it.extras.length > 0) ? ` (+${it.extras.map(e => e.name).join(', ')})` : '';
+            const extrasStr = (it.extras && it.extras.length > 0) ? ` (+${it.extras.map(e => escapeHtml(e.name)).join(', ')})` : '';
             line.innerHTML = `
-              <span>${it.quantity}x ${it.dish_name || it.dish_id}${extrasStr}</span>
+              <span>${it.quantity}x ${escapeHtml(it.dish_name || it.dish_id)}${extrasStr}</span>
               <span>${Number(it.item_price).toFixed(2)} LEI</span>
             `;
             container.appendChild(line);
@@ -353,42 +454,61 @@
 
     function selectPaymentMethod(method) {
       selectedMethod = method;
-      document.getElementById('method-card').classList.toggle('selected', method === 'Card');
-      document.getElementById('method-cash').classList.toggle('selected', method === 'Numerar');
+      const cardBtn = document.getElementById('method-card');
+      const cashBtn = document.getElementById('method-cash');
+      cardBtn.classList.toggle('selected', method === 'Card');
+      cashBtn.classList.toggle('selected', method === 'Numerar');
+      cardBtn.setAttribute('aria-pressed', method === 'Card' ? 'true' : 'false');
+      cashBtn.setAttribute('aria-pressed', method === 'Numerar' ? 'true' : 'false');
+    }
+
+    function printCurrentPreview() {
+      if (currentTableOrders.length === 0) return;
+      document.getElementById('print-only-bill').innerHTML = buildBillHtml(activeTable, currentTableOrders, currentTableTotal, null);
+      window.print();
+    }
+
+    function printLastBill() {
+      if (!lastBillSnapshotHtml) return;
+      document.getElementById('print-only-bill').innerHTML = lastBillSnapshotHtml;
+      window.print();
     }
 
     async function executePayment() {
       if (currentTableOrders.length === 0) {
-        showToast('Nu există nicio consumație activă de încasat.', 'warning');
+        showToast('Nu există nicio consumație neachitată de încasat.', 'warning');
         return;
       }
+
+      // Captură snapshot pentru printare înainte ca lista activă să se reseteze
+      const methodLabel = selectedMethod === 'Card' ? 'Card (POS Fizic)' : 'Numerar';
+      const billHtmlSnapshot = buildBillHtml(activeTable, currentTableOrders, currentTableTotal, methodLabel);
 
       try {
         const payload = {
           table_number: activeTable,
           payment_method: selectedMethod
         };
-        const res = await fetch('/api/payments', {
+        const res = await staffFetch('/api/payments', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
         const data = await res.json();
         if (data.success) {
-          showToast(`✓ Încasare confirmată pentru Masa ${activeTable}!`, 'success');
-          
-          lastPaymentData = {
+          lastBillSnapshotHtml = billHtmlSnapshot;
+          showToast(`✓ Încasare confirmată și Notă de Plată emisă pentru Masa ${activeTable}!`, 'success');
+
+          showBillModal({
             table_number: activeTable,
             total_amount: data.payment.total_amount,
             payment_method: data.payment.payment_method,
+            table_freed: data.payment.table_freed !== false,
             pdf_url: data.pdf_url,
-            paid_at: data.payment.paid_at || new Date().toISOString()
-          };
-          localStorage.setItem('kt_last_receipt', JSON.stringify(lastPaymentData));
+            paid_at: data.payment.paid_at || Date.now()
+          });
 
-          showReceiptModal(lastPaymentData, true);
-          loadCashierData();
-          loadRecentPayments();
+          scheduleCashierReload();
         } else {
           showToast(`Eroare încasare: ${data.error}`, 'error');
         }
@@ -397,98 +517,37 @@
       }
     }
 
-    let lastPaymentData = null;
-    try {
-      const saved = localStorage.getItem('kt_last_receipt');
-      if (saved) lastPaymentData = JSON.parse(saved);
-    } catch {}
-
-    function showReceiptModal(p, isNew = false) {
+    function showBillModal(p) {
       const timeStr = p.paid_at ? new Date(p.paid_at).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' }) : '';
-      const titleEl = document.getElementById('modal-payment-title');
-      if (titleEl) {
-        titleEl.textContent = isNew ? 'Plată Înregistrată cu Succes!' : '🧾 Chitanță Veche (Bon Fiscal)';
-      }
+      const tableStatusMsg = p.table_freed
+        ? 'Masa a fost marcată automat ca <strong>Liberă</strong>.'
+        : 'Masa rămâne <strong>Ocupată</strong> (există comenzi achitate online aflate încă în preparare/servire).';
       document.getElementById('modal-payment-summary').innerHTML = `
-        Consumația Mesei ${p.table_number} în valoare de <strong>${Number(p.total_amount).toFixed(2)} LEI</strong><br>
+        Nota de Plată pentru <strong>Masa ${p.table_number}</strong> în valoare de <strong>${Number(p.total_amount).toFixed(2)} LEI</strong><br>
         Achitată prin <strong>${p.payment_method === 'Card' ? 'Card (POS Fizic)' : 'Numerar'}</strong> ${timeStr ? 'la ora ' + timeStr : ''}.<br>
-        ${isNew ? 'Masa a fost marcată automat ca <strong>Liberă</strong>.' : 'Puteți descărca sau reimprima bonul oricând.'}
+        ${tableStatusMsg}
       `;
-      document.getElementById('btn-download-pdf').href = p.pdf_url;
+      document.getElementById('btn-download-pdf').href = p.pdf_url || '#';
+      document.getElementById('btn-download-pdf').style.display = p.pdf_url ? 'inline-flex' : 'none';
       document.getElementById('payment-success-modal').classList.add('open');
-    }
-
-    async function reopenOldReceipt() {
-      if (lastPaymentData && lastPaymentData.pdf_url) {
-        showReceiptModal(lastPaymentData, false);
-        return;
-      }
-
-      try {
-        const res = await fetch('/api/payments');
-        const data = await res.json();
-        if (data.success && data.payments && data.payments.length > 0) {
-          const latest = data.payments[0];
-          lastPaymentData = {
-            table_number: latest.table_number,
-            total_amount: latest.total_amount,
-            payment_method: latest.payment_method,
-            pdf_url: latest.pdf_url,
-            paid_at: latest.paid_at
-          };
-          localStorage.setItem('kt_last_receipt', JSON.stringify(lastPaymentData));
-          showReceiptModal(lastPaymentData, false);
-        } else {
-          showToast('Nu există nicio chitanță emisă anterior.', 'info');
-        }
-      } catch (err) {
-        showToast('Eroare la încărcarea chitanței vechi.', 'error');
-      }
     }
 
     function closeModal() {
       document.getElementById('payment-success-modal').classList.remove('open');
     }
 
-    async function loadRecentPayments() {
-      try {
-        const res = await fetch('/api/payments');
-        const data = await res.json();
-        const container = document.getElementById('recent-payments-container');
-        if (!data.success || !data.payments || data.payments.length === 0) {
-          container.innerHTML = '<div style="color:var(--color-text-muted); font-size:13px; text-align:center; padding:15px;">Nicio plată înregistrată încă.</div>';
-          return;
-        }
-        container.innerHTML = '';
-        for (const p of data.payments) {
-          const row = document.createElement('div');
-          row.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:10px 14px; background:var(--color-surface-subtle); border:1px solid var(--color-border); border-radius:var(--radius-md); font-size:13px;';
-          const timeStr = new Date(p.paid_at).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
-          row.innerHTML = `
-            <div>
-              <strong>Masa ${p.table_number}</strong> · <span style="font-weight:700; color:var(--color-primary);">${p.total_amount.toFixed(2)} LEI</span> 
-              <span style="color:var(--color-text-muted); font-size:11px;">(${p.payment_method === 'Card' ? 'Card POS' : 'Numerar'} · ora ${timeStr})</span>
-            </div>
-            ${p.pdf_url ? `<a href="${p.pdf_url}" target="_blank" class="btn btn-secondary" style="padding:4px 10px; font-size:12px;">📄 Descarcă Bon PDF</a>` : ''}
-          `;
-          container.appendChild(row);
-        }
-      } catch (err) {
-        console.error('Eroare istoric plăți:', err);
-      }
-    }
-
+    const scheduleCashierReload = debounce(loadCashierData, 150);
     loadCashierData();
-    loadRecentPayments();
 
-    // Actualizare live via SSE
-    sseClient.on('order:new', () => loadCashierData());
-    sseClient.on('order:status', () => loadCashierData());
-    sseClient.on('table:status', () => loadCashierData());
-    sseClient.on('payment:done', () => {
-      loadCashierData();
-      loadRecentPayments();
+    // Actualizare live via SSE (fără reîncărcări la simple schimbări de status preparare)
+    sseClient.on('order:new', scheduleCashierReload);
+    sseClient.on('table:status', (ev) => {
+      if (!ev || ev.status === 'liberă' || ev.table_number === activeTable) {
+        scheduleCashierReload();
+      }
     });
+    sseClient.on('payment:done', scheduleCashierReload);
+    sseClient.on('system:reset', scheduleCashierReload);
   </script>
 </body>
 </html>

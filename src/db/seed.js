@@ -14,6 +14,7 @@ function seedDatabase(dbPath) {
 
   // Curățare date existente
   db.exec(`
+    DELETE FROM ab_events;
     DELETE FROM resource_slots;
     DELETE FROM order_items;
     DELETE FROM orders;

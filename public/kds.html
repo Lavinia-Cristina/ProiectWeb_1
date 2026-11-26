@@ -191,7 +191,7 @@
 <body>
 
   <!-- Top Bar Navigatie -->
-  <nav class="top-navbar" style="max-width: 1300px; border-radius: var(--radius-md) var(--radius-md) 0 0; margin-bottom: 10px;">
+  <nav class="top-navbar" aria-label="Navigare principală" style="max-width: 1300px; border-radius: var(--radius-md) var(--radius-md) 0 0; margin-bottom: 10px;">
     <div style="display:flex; align-items:center; gap:var(--space-md);">
       <a href="/" class="brand-title">🍲 Restaurant Kon Tiki</a>
       <span class="badge badge-info">Kitchen Display</span>
@@ -236,22 +236,30 @@
   <script src="/js/app.js"></script>
   <script>
     let activeKdsOrders = [];
+    let sharedAudioCtx = null;
 
-    // Sintetizator sonor pentru alertă bucătărie (Web Audio API)
+    // Sintetizator sonor pentru alertă bucătărie (Web Audio API - reutilizare context fără leak)
     function playKitchenChime() {
       try {
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+          sharedAudioCtx = new AudioCtx();
+        }
+        if (sharedAudioCtx.state === 'suspended') {
+          sharedAudioCtx.resume().catch(() => {});
+        }
+        const osc = sharedAudioCtx.createOscillator();
+        const gain = sharedAudioCtx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(587.33, audioCtx.currentTime); // D5
-        osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.15); // A5
-        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.8);
+        osc.frequency.setValueAtTime(587.33, sharedAudioCtx.currentTime); // D5
+        osc.frequency.exponentialRampToValueAtTime(880, sharedAudioCtx.currentTime + 0.15); // A5
+        gain.gain.setValueAtTime(0.3, sharedAudioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, sharedAudioCtx.currentTime + 0.8);
         osc.connect(gain);
-        gain.connect(audioCtx.destination);
+        gain.connect(sharedAudioCtx.destination);
         osc.start();
-        osc.stop(audioCtx.currentTime + 0.8);
+        osc.stop(sharedAudioCtx.currentTime + 0.8);
       } catch (e) {
         console.warn('Audio chime indisponibil:', e);
       }
@@ -259,7 +267,7 @@
 
     async function loadKdsOrders() {
       try {
-        const res = await fetch('/api/orders?activeOnly=true');
+        const res = await staffFetch('/api/orders?activeOnly=true');
         const data = await res.json();
         if (data.success) {
           // Bucătăria vede comenzile 'plasată' și 'în preparare'
@@ -268,6 +276,57 @@
         }
       } catch (err) {
         console.error('Eroare încărcare KDS:', err);
+      }
+    }
+
+    function computeOrderTiming(ord, now) {
+      const elapsedSec = Math.max(0, Math.floor((now - ord.placed_at) / 1000));
+      const elapsedMin = Math.floor(elapsedSec / 60);
+      let alertLevel = 'normal';
+      let alertScore = elapsedMin;
+      if (elapsedMin >= 15) {
+        alertLevel = 'critical';
+        alertScore = 200 + elapsedMin;
+      } else if (elapsedMin >= 10) {
+        alertLevel = 'warning';
+        alertScore = 100 + elapsedMin;
+      }
+      return { elapsedSec, elapsedMin, alertLevel, alertScore };
+    }
+
+    function updateKdsTimersInPlace() {
+      if (activeKdsOrders.length === 0) return;
+      const now = Date.now();
+      let warningCount = 0;
+      let criticalCount = 0;
+      let needsEscalationRebuild = false;
+
+      for (const ord of activeKdsOrders) {
+        const { elapsedSec, alertLevel } = computeOrderTiming(ord, now);
+        if (alertLevel === 'critical') criticalCount++;
+        else if (alertLevel === 'warning') warningCount++;
+
+        const card = document.querySelector(`article.kds-card[data-order-id="${CSS.escape(ord.id)}"]`);
+        if (!card) {
+          needsEscalationRebuild = true;
+          continue;
+        }
+        if (card.dataset.alertLevel !== alertLevel) {
+          needsEscalationRebuild = true;
+        }
+        const timerEl = card.querySelector('.timer-badge');
+        if (timerEl) {
+          const minutes = Math.floor(elapsedSec / 60);
+          const seconds = elapsedSec % 60;
+          timerEl.textContent = `⏱ ${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+        }
+      }
+
+      document.getElementById('stat-warning-count').textContent = warningCount;
+      document.getElementById('stat-critical-count').textContent = criticalCount;
+
+      if (needsEscalationRebuild) {
+        renderKdsTickets();
       }
     }
 
@@ -288,31 +347,10 @@
       let criticalCount = 0;
 
       const scoredOrders = activeKdsOrders.map(ord => {
-        const elapsedSec = Math.floor((now - ord.placed_at) / 1000);
-        const elapsedMin = Math.floor(elapsedSec / 60);
-
-        let alertLevel = 'normal';
-        let alertScore = 0;
-
-        if (elapsedMin >= 15) {
-          alertLevel = 'critical';
-          alertScore = 200 + elapsedMin;
-          criticalCount++;
-        } else if (elapsedMin >= 10) {
-          alertLevel = 'warning';
-          alertScore = 100 + elapsedMin;
-          warningCount++;
-        } else {
-          alertScore = elapsedMin;
-        }
-
-        return {
-          ...ord,
-          elapsedSec,
-          elapsedMin,
-          alertLevel,
-          alertScore
-        };
+        const timing = computeOrderTiming(ord, now);
+        if (timing.alertLevel === 'critical') criticalCount++;
+        else if (timing.alertLevel === 'warning') warningCount++;
+        return { ...ord, ...timing };
       });
 
       // PATTERN-003: Auto-escaladare - ordonare prioritară (cele critice și în atenționare primele)
@@ -327,6 +365,8 @@
       for (const ord of scoredOrders) {
         const card = document.createElement('article');
         card.className = `kds-card ${ord.alertLevel}`;
+        card.dataset.orderId = ord.id;
+        card.dataset.alertLevel = ord.alertLevel;
 
         const minutes = Math.floor(ord.elapsedSec / 60);
         const seconds = ord.elapsedSec % 60;
@@ -345,12 +385,12 @@
         // Articole comandate
         const itemsHtml = ord.items.map(it => {
           const extrasStr = (it.extras && it.extras.length > 0) 
-            ? `<div class="extras-tag">+ ${it.extras.map(e => e.name).join(', ')}</div>` 
+            ? `<div class="extras-tag">+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')}</div>` 
             : '';
           return `
             <div class="order-item-line">
               <div>
-                <div class="dish-title">${it.quantity}x ${it.dish_name || it.dish_id}</div>
+                <div class="dish-title">${Number(it.quantity)}x ${escapeHtml(it.dish_name || it.dish_id)}</div>
                 ${extrasStr}
               </div>
             </div>
@@ -359,18 +399,19 @@
 
         // Butoane acțiune bucătar
         let actionButtons = '';
+        const safeOrdId = escapeHtml(ord.id);
         if (ord.status === 'plasată') {
           actionButtons = `
-            <button class="btn btn-secondary" style="flex:1;" onclick="updateKdsStatus('${ord.id}', 'în preparare')">
+            <button class="btn btn-secondary" style="flex:1;" onclick="updateKdsStatus('${safeOrdId}', 'în preparare')">
               👨‍🍳 Începe Prepararea
             </button>
-            <button class="btn btn-success" style="flex:1;" onclick="updateKdsStatus('${ord.id}', 'gata')">
+            <button class="btn btn-success" style="flex:1;" onclick="updateKdsStatus('${safeOrdId}', 'gata')">
               ✓ Gata Direct
             </button>
           `;
         } else if (ord.status === 'în preparare') {
           actionButtons = `
-            <button class="btn btn-success" style="flex:1; padding: 12px;" onclick="updateKdsStatus('${ord.id}', 'gata')">
+            <button class="btn btn-success" style="flex:1; padding: 12px;" onclick="updateKdsStatus('${safeOrdId}', 'gata')">
               ✓ Gata de Servire (Trimite Ospătar)
             </button>
           `;
@@ -379,15 +420,16 @@
         card.innerHTML = `
           <div>
             <div class="card-top">
-              <div class="table-indicator">Masa ${ord.table_number}</div>
+              <div class="table-indicator">Masa ${Number(ord.table_number)}</div>
               <div style="display:flex; align-items:center; gap:8px;">
                 ${alertBadgeText}
                 <div class="timer-badge ${timerClass}">⏱ ${timeDisplay}</div>
               </div>
             </div>
             <div class="card-body">
-              <div style="font-size:12px; color:var(--color-text-muted); margin-bottom:4px;">
-                Comandă #${ord.id.slice(-6)} · Stare: <strong>${ord.status}</strong>
+              <div style="font-size:12px; color:var(--color-text-muted); margin-bottom:4px; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span>Comandă #${escapeHtml(ord.id.slice(-6))} · Stare: <strong>${escapeHtml(ord.status)}</strong></span>
+                ${ord.payment_status === 'achitată' ? '<span class="badge badge-success">💳 Achitată Online</span>' : ''}
               </div>
               ${itemsHtml}
             </div>
@@ -403,7 +445,7 @@
 
     async function updateKdsStatus(orderId, newStatus) {
       try {
-        const res = await fetch(`/api/orders/${orderId}/status`, {
+        const res = await staffFetch(`/api/orders/${orderId}/status`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status: newStatus })
@@ -411,30 +453,28 @@
         const data = await res.json();
         if (data.success) {
           showToast(`✓ Comandă #${orderId.slice(-6)} marcată ca "${newStatus}"`, 'success');
-          loadKdsOrders();
+          scheduleKdsReload();
         }
       } catch (err) {
         showToast('Eroare actualizare stare bucătărie', 'error');
       }
     }
 
-    // Cronometru live actualizat la fiecare secundă
-    setInterval(() => {
-      if (activeKdsOrders.length > 0) {
-        renderKdsTickets();
-      }
-    }, 1000);
+    // Cronometru live actualizat în loc la fiecare secundă fără reconstrucție DOM
+    setInterval(updateKdsTimersInPlace, 1000);
 
+    const scheduleKdsReload = debounce(loadKdsOrders, 150);
     loadKdsOrders();
 
-    // Actualizări în timp real via SSE (D-002)
+    // Actualizări în timp real via SSE (D-002, cu debounce)
     sseClient.on('order:new', (ord) => {
       playKitchenChime();
       showToast(`🔔 Comandă nouă pentru Masa ${ord.table_number}!`, 'warning');
-      loadKdsOrders();
+      scheduleKdsReload();
     });
-    sseClient.on('order:status', () => loadKdsOrders());
-    sseClient.on('payment:done', () => loadKdsOrders());
+    sseClient.on('order:status', scheduleKdsReload);
+    sseClient.on('payment:done', scheduleKdsReload);
+    sseClient.on('system:reset', scheduleKdsReload);
   </script>
 </body>
 </html>

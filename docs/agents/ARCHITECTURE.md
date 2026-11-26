@@ -16,7 +16,7 @@ Aplicație web pentru restaurant (P02) bazată pe Node.js/Express, SQLite tranza
        │
        ├─► [SQLite DB] (stoc ingrediente, rețete, comenzi, mese)
        ├─► [QR Service] (generare coduri QR mese 1-12)
-       └─► [PDF Service] (generare bon fiscal PDF)
+       └─► [PDF Service] (generare Notă de Plată PDF)
 ```
 
 ## Parts
@@ -25,22 +25,24 @@ Aplicație web pentru restaurant (P02) bazată pe Node.js/Express, SQLite tranza
 | Server Core | `src/server.js` | Rutare Express, endpoint-uri REST, inițializare SSE/WebSocket | Frontend / SQLite |
 | Database | `src/db/` | Schemă SQLite, seed inițial și scădere atomică stoc per comandă | Server Core |
 | Realtime | `src/realtime/` | Gestionare canale SSE / WebSocket pentru Kitchen Display și mese | Server Core / Frontend |
-| Services | `src/services/` | Calcul autoritar total comenzi, generare coduri QR și bonuri PDF | Server Core / SQLite |
-| Public / UI | `public/` | Interfețe HTML/CSS/JS (Client QR, Ospătar, KDS Bucătărie, Casier, Monitor, Admin) | Server Core |
+| Services | `src/services/` | Calcul autoritar total comenzi, generare coduri QR și Note de Plată PDF | Server Core / SQLite |
+| Public / UI | `public/` | Interfețe HTML/CSS/JS (Client QR, Ospătar, KDS Bucătărie, Casier, Monitor, Admin cu Listă Comenzi) | Server Core |
 
 ## Data flow
-1. Client scanează QR masa `N` ➔ Solicită meniu (`GET /api/menu`) ➔ Server calculează disponibilitatea fiecărui preparat pe baza stocului de ingrediente.
-2. Ospătar compune comanda ➔ Trimite articole + extra-uri (`POST /api/orders`) ➔ Server execută tranzacție atomică SQLite: verifică stocul tuturor ingredientelor, decrementează stocurile și calculează autoritar totalul.
-3. Server emite evenimentul noii comenzi prin SSE/WebSocket ➔ Ecranul KDS din bucătărie afișează comanda instant, cronometrând timpul scurs (>10-15 min = întârziată).
-4. Bucătăria marchează comanda „Gata” (`POST /api/orders/:id/ready`) ➔ Evenimentul este propagat către telefonul clientului și monitorul din restaurant.
-5. Casierul accesează consumația mesei ➔ Înregistrează plata POS/Numerar (`POST /api/orders/:id/pay`) ➔ Server generează și livrează bonul fiscal în format PDF (`GET /api/orders/:id/receipt.pdf`).
+1. Client scanează QR masa `N` sau deschide `/menu` ➔ Solicită meniu (`GET /api/menu`) ➔ Server calculează disponibilitatea fiecărui preparat pe baza stocului de ingrediente.
+2. Client sau Ospătar compune comanda ➔ Trimite articole + extra-uri (`POST /api/orders`, opțional `pay_online: true`) ➔ Server execută tranzacție atomică SQLite: verifică stocul tuturor ingredientelor, decrementează stocurile și calculează autoritar totalul.
+3. Server emite evenimentul noii comenzi prin SSE ➔ Ecranul KDS din bucătărie afișează comanda instant (inclusiv badge `Achitată Online` dacă a fost plătită din meniu/QR), cronometrând timpul scurs (>10-15 min = întârziată).
+4. Bucătăria marchează comanda „Gata” (`POST /api/orders/:id/status`) ➔ Evenimentul este propagat către telefonul clientului și monitorul din restaurant.
+5. Clientul poate achita online nota activă din meniu/QR sau Casierul accesează consumația neachitată a mesei (`POST /api/payments`) ➔ Server generează și livrează Nota de Plată în format PDF (`nota_plata_*.pdf`), iar istoricul complet al comenzilor și notelor este afișat în ecranul Admin.
 
 ## State and storage
 | What | Where | Owner | Notes |
 |---|---|---|---|
 | Mese, Ingrediente, Rețete | `data/restaurant.db` | SQLite (WAL mode) | Tabele relaționale pentru stocuri și compoziții |
-| Comenzi și Plăți | `data/restaurant.db` | SQLite (WAL mode) | Înregistrări comenzi și plăți cu timestamp |
-| Bonuri fiscale | `data/receipts/` | Server Core | Fișiere PDF generate la închiderea notei |
+| Comenzi și Plăți | `data/restaurant.db` | SQLite (WAL mode) | Înregistrări comenzi (`payment_status`, `payment_method`) și plăți (`Card`, `Numerar`, `Online`) |
+| Evenimente Test A/B | `data/restaurant.db` | SQLite (WAL mode) | Tabela `ab_events` pentru experimentul `extras_upsell_v1` (afișări și conversii A/B) |
+| Conturi & Config Admin | `data/restaurant.db` | SQLite (WAL mode) | Tabelele `admin_users` (parole hash `scrypt`) și `admin_config` (cheie HMAC sesiune) |
+| Note de Plată PDF | `data/receipts/` | Server Core | Fișiere PDF generate la încasare sau plată online |
 
 ## Configuration
 | Name | Where set | Used by | Notes |

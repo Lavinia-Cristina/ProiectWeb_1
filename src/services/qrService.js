@@ -6,9 +6,18 @@
 
 const QRCode = require('qrcode');
 
-// Cache în memorie pentru codurile QR generate (reduce încărcarea pe procesor)
+// Cache în memorie mărginit pentru codurile QR generate (reduce încărcarea pe procesor fără creștere nelimitată)
+const MAX_QR_CACHE_ENTRIES = 60;
 const qrDataUrlCache = new Map();
 const qrBufferCache = new Map();
+
+function setBoundedCache(cache, key, value) {
+  if (cache.size >= MAX_QR_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) cache.delete(oldestKey);
+  }
+  cache.set(key, value);
+}
 
 class QRService {
   /**
@@ -44,7 +53,7 @@ class QRService {
         light: '#ffffff'
       }
     });
-    qrDataUrlCache.set(cacheKey, dataUrl);
+    setBoundedCache(qrDataUrlCache, cacheKey, dataUrl);
     return dataUrl;
   }
 
@@ -67,7 +76,7 @@ class QRService {
       margin: 2,
       width: 320
     });
-    qrBufferCache.set(cacheKey, buffer);
+    setBoundedCache(qrBufferCache, cacheKey, buffer);
     return buffer;
   }
 

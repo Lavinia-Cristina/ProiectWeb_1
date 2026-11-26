@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
-  <title>Administrare Stocuri & Rețete · Restaurant Kon Tiki</title>
+  <title>Administrare Comenzi, Stocuri & Rețete · Restaurant Kon Tiki</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Merriweather:wght@400;600;700&display=swap" rel="stylesheet">
@@ -34,13 +34,39 @@
       align-items: center;
       border-bottom: 1px solid var(--color-border);
       padding-bottom: var(--space-xs);
+      flex-wrap: wrap;
+      gap: var(--space-sm);
     }
     .card-header-title {
       font-family: var(--font-heading);
       font-size: 18px;
       color: var(--color-primary);
     }
-    /* Tabel Inventar */
+    .filters-bar {
+      display: flex;
+      gap: var(--space-sm);
+      flex-wrap: wrap;
+      align-items: center;
+      background: var(--color-surface-subtle);
+      padding: var(--space-sm);
+      border-radius: var(--radius-md);
+      border: 1px solid var(--color-border);
+    }
+    .filter-select {
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--color-border);
+      background: var(--color-surface);
+      color: var(--color-text);
+      font-family: inherit;
+      font-size: 13px;
+    }
+    .orders-stats-row {
+      display: flex;
+      gap: var(--space-sm);
+      flex-wrap: wrap;
+    }
+    /* Tabele Admin */
     .inventory-table {
       width: 100%;
       border-collapse: collapse;
@@ -89,34 +115,265 @@
       font-family: inherit;
       font-size: 13px;
     }
+    .order-items-mini {
+      font-size: 12px;
+      line-height: 1.45;
+      max-width: 340px;
+    }
+    .admin-auth-wrapper {
+      min-height: calc(100vh - 80px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: var(--space-md);
+    }
+    .admin-auth-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-modal);
+      padding: var(--space-lg);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-md);
+    }
+    .admin-auth-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .admin-auth-field label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--color-text-muted);
+    }
+    .admin-auth-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--color-border);
+      background: var(--color-surface-subtle);
+      color: var(--color-text);
+      font-family: inherit;
+      font-size: 14px;
+    }
+    .admin-auth-error {
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--color-danger);
+      color: var(--color-danger);
+      background: var(--color-surface-subtle);
+      font-size: 13px;
+      font-weight: 600;
+      display: none;
+    }
+    .admin-modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(24, 22, 20, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: var(--space-md);
+      z-index: 200;
+    }
+    .admin-modal-overlay.open {
+      display: flex;
+    }
+    .admin-modal-box {
+      width: 100%;
+      max-width: 500px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-modal);
+      overflow: hidden;
+    }
   </style>
 </head>
 <body>
 
   <!-- Top Bar -->
-  <nav class="top-navbar">
-    <div style="display:flex; align-items:center; gap:var(--space-md);">
-      <a href="/" class="brand-title">🍲 Restaurant Kon Tiki</a>
-      <span class="badge badge-info">Panou Administrare</span>
-    </div>
-    <div class="nav-links">
-      <a href="/" class="nav-link">Hub</a>
-      <a href="/kds.html" class="nav-link">Bucătărie</a>
-      <a href="/waiter.html" class="nav-link">Ospătar</a>
-      <a href="/cashier.html" class="nav-link">Casă</a>
-      <button class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Comută tema">
-        <span id="theme-toggle-label">🌙 Temă</span>
-      </button>
-    </div>
-  </nav>
+  <header>
+    <nav class="top-navbar" aria-label="Navigare principală">
+      <div style="display:flex; align-items:center; gap:var(--space-md);">
+        <a href="/" class="brand-title">🍲 Restaurant Kon Tiki</a>
+        <span class="badge badge-info">Panou Administrare</span>
+      </div>
+      <div class="nav-links">
+        <a href="/" class="nav-link">Hub</a>
+        <a href="/kds.html" class="nav-link">Bucătărie</a>
+        <a href="/waiter.html" class="nav-link">Ospătar</a>
+        <a href="/cashier.html" class="nav-link">Casă</a>
+        <span class="badge badge-info" id="admin-user-pill" style="display:none;"></span>
+        <button type="button" class="btn btn-secondary" id="btn-admin-logout" style="display:none; padding:5px 10px; font-size:12px;" onclick="logoutAdmin()">🚪 Deconectare</button>
+        <button class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Comută tema">
+          <span id="theme-toggle-label">🌙 Temă</span>
+        </button>
+      </div>
+    </nav>
+  </header>
 
-  <div class="admin-container">
+  <!-- Ecran Autentificare / Configurare Inițială Admin -->
+  <section class="admin-auth-wrapper" id="admin-auth-section" aria-label="Autentificare Administrator">
+    <div class="admin-auth-card">
+      <div>
+        <h1 class="card-header-title" id="admin-auth-title" style="font-size:20px; margin-bottom:4px;">🔐 Autentificare Administrator</h1>
+        <p id="admin-auth-subtitle" style="font-size:13px; color:var(--color-text-muted);">
+          Introduceți datele de acces pentru a administra comenzile, stocurile și istoricul.
+        </p>
+      </div>
 
-    <!-- Card 1: Inventar Ingrediente & Aprovizionare -->
-    <div class="admin-card">
+      <div class="admin-auth-error" id="admin-auth-error" role="alert"></div>
+
+      <form id="admin-auth-form" onsubmit="submitAdminAuth(event)" style="display:flex; flex-direction:column; gap:var(--space-sm);">
+        <div class="admin-auth-field">
+          <label for="admin-username-input">Utilizator</label>
+          <input type="text" id="admin-username-input" class="admin-auth-input" autocomplete="username" placeholder="ex. admin" required>
+        </div>
+        <div class="admin-auth-field">
+          <label for="admin-password-input">Parolă</label>
+          <input type="password" id="admin-password-input" class="admin-auth-input" autocomplete="current-password" placeholder="Introduceți parola" required>
+        </div>
+        <div class="admin-auth-field" id="admin-password-confirm-group" style="display:none;">
+          <label for="admin-password-confirm-input">Confirmă parola</label>
+          <input type="password" id="admin-password-confirm-input" class="admin-auth-input" autocomplete="new-password" placeholder="Repetați parola">
+        </div>
+        <button type="submit" class="btn btn-primary" id="admin-auth-submit-btn" style="margin-top:4px; width:100%;">
+          🔑 Autentifică-te
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <main class="admin-container" id="admin-main-content" style="display:none;">
+
+    <!-- Card 1: Lista de Comenzi & Istoric Note de Plată -->
+    <section class="admin-card" aria-label="Lista de Comenzi">
       <div class="card-header-row">
         <div>
-          <h1 class="card-header-title">Inventar Ingrediente & Stoc Curent</h1>
+          <h1 class="card-header-title">📋 Lista de Comenzi</h1>
+          <div style="font-size:12px; color:var(--color-text-muted);">
+            Monitorizare completă a comenzilor (active și finalizate), statusul plății (Online / Casă) și Notele de Plată PDF.
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="downloadAdminHistory('csv')">📥 Descarcă Istoric (CSV)</button>
+          <button type="button" class="btn btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="downloadAdminHistory('json')">📥 Descarcă Istoric (JSON)</button>
+          <button class="btn btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="loadAdminOrders()">🔄 Reîmprospătează</button>
+        </div>
+      </div>
+
+      <div class="orders-stats-row" id="orders-stats-row">
+        <span class="badge badge-info" id="stat-orders-total">Total comenzi: 0</span>
+        <span class="badge badge-warning" id="stat-orders-active">Active: 0</span>
+        <span class="badge badge-success" id="stat-orders-paid">Achitate: 0</span>
+      </div>
+
+      <div class="filters-bar">
+        <label style="font-size:12px; font-weight:700;">
+          Stare preparare:
+          <select id="filter-order-status" class="filter-select" onchange="onAdminFilterChange()">
+            <option value="all">Toate stările</option>
+            <option value="active">Doar active</option>
+            <option value="plasată">Plasată</option>
+            <option value="în preparare">În preparare</option>
+            <option value="gata">Gata</option>
+            <option value="servită">Servită</option>
+            <option value="achitată">Finalizată (achitată)</option>
+          </select>
+        </label>
+        <label style="font-size:12px; font-weight:700;">
+          Plată:
+          <select id="filter-payment-status" class="filter-select" onchange="onAdminFilterChange()">
+            <option value="all">Toate plățile</option>
+            <option value="neachitată">Neachitată</option>
+            <option value="achitată">Achitată</option>
+            <option value="Online">Plată Online</option>
+          </select>
+        </label>
+        <label style="font-size:12px; font-weight:700;">
+          Masă:
+          <select id="filter-table-number" class="filter-select" onchange="onAdminFilterChange()">
+            <option value="all">Toate mesele (1–12)</option>
+          </select>
+        </label>
+      </div>
+
+      <div style="overflow-x: auto;">
+        <table class="inventory-table">
+          <thead>
+            <tr>
+              <th>Comandă / Ora</th>
+              <th>Masă</th>
+              <th>Preparate & Extra</th>
+              <th>Total</th>
+              <th>Stare Preparare</th>
+              <th>Status Plată & Notă</th>
+            </tr>
+          </thead>
+          <tbody id="admin-orders-tbody">
+            <tr><td colspan="6" style="text-align:center; padding:20px; color:var(--color-text-muted);">Se încarcă lista de comenzi...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border-top:1px solid var(--color-border); padding-top:var(--space-xs); font-size:12px; color:var(--color-text-muted);">
+        <span id="orders-page-info">Pagina 1</span>
+        <div style="display:flex; gap:6px;">
+          <button type="button" class="btn btn-secondary" id="btn-orders-prev" style="padding:4px 10px; font-size:12px;" onclick="changeOrdersPage(-1)" disabled>← Anterior</button>
+          <button type="button" class="btn btn-secondary" id="btn-orders-next" style="padding:4px 10px; font-size:12px;" onclick="changeOrdersPage(1)" disabled>Următor →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Card 1.5: Rezultate Experiment Test A/B -->
+    <section class="admin-card" aria-label="Rezultate Test A/B">
+      <div class="card-header-row">
+        <div>
+          <h2 class="card-header-title">🧪 Test A/B: Recomandări Extra în Meniul Digital</h2>
+          <div style="font-size:12px; color:var(--color-text-muted);">
+            Experiment <code>extras_upsell_v1</code> · Compară rata de comenzi cu Extra între <strong>Varianta A</strong> (listă standard) și <strong>Varianta B</strong> (recomandări evidențiate).
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <a href="/client-menu.html?ab=A" target="_blank" class="btn btn-secondary" style="padding:6px 10px; font-size:12px;">👁️ Demo Varianta A</a>
+          <a href="/client-menu.html?ab=B" target="_blank" class="btn btn-secondary" style="padding:6px 10px; font-size:12px;">👁️ Demo Varianta B</a>
+          <button class="btn btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="loadAbResults()">🔄 Actualizează</button>
+        </div>
+      </div>
+
+      <div class="orders-stats-row">
+        <span class="badge badge-info" id="ab-stat-views">Afișări totale: 0</span>
+        <span class="badge badge-success" id="ab-stat-conversions">Comenzi cu Extra: 0</span>
+        <span class="badge badge-warning" id="ab-stat-winner">Status: date insuficiente</span>
+      </div>
+
+      <div style="overflow-x: auto;">
+        <table class="inventory-table">
+          <thead>
+            <tr>
+              <th>Variantă</th>
+              <th>Configurație UI (Modal Comandă)</th>
+              <th>Afișări (View)</th>
+              <th>Conversii (Extra)</th>
+              <th>Rată de Conversie</th>
+            </tr>
+          </thead>
+          <tbody id="ab-results-tbody">
+            <tr><td colspan="5" style="text-align:center; padding:16px; color:var(--color-text-muted);">Se încarcă statisticile Testului A/B...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Card 2: Inventar Ingrediente & Aprovizionare -->
+    <section class="admin-card" aria-label="Inventar Ingrediente">
+      <div class="card-header-row">
+        <div>
+          <h2 class="card-header-title">Inventar Ingrediente & Stoc Curent</h2>
           <div style="font-size:12px; color:var(--color-text-muted);">
             Unități de măsură autorizate (CONTEXT.md): cupe, bucăți, porții, coșulețe.
           </div>
@@ -140,31 +397,409 @@
           </tbody>
         </table>
       </div>
-    </div>
+    </section>
 
-    <!-- Card 2: Resetare Bază de Date (Seed) -->
-    <div class="admin-card" style="border-left: 5px solid var(--color-warning);">
+    <!-- Card 3: Resetare Istoric & Mentenanță Sistem -->
+    <section class="admin-card" style="border-left: 5px solid var(--color-warning);" aria-label="Mentenanță Sistem">
       <div class="card-header-row">
-        <h2 class="card-header-title">Mentenanță Sistem & Resetare Date Start</h2>
+        <h2 class="card-header-title">Mentenanță Istoric & Resetare Date Start</h2>
         <span class="badge badge-warning">Operațiune Manager</span>
       </div>
       <p style="font-size:13px; color:var(--color-text-muted);">
-        Resetează toate mesele, comenzile, plățile și reinițializează stocul ingredientelor conform specificațiilor Kon Tiki (12 mese, 12 ingrediente, 3 preparate, 5 extra-uri).
+        Puteți descărca istoricul complet (comenzi, plăți și rezultate Test A/B) înainte de a reseta istoricul sau întreaga bază de date.
       </p>
-      <div>
-        <button class="btn btn-danger" onclick="resetDatabase()">
-          ⚠️ Resetează Baza de Date la Seed Inițial
+      <div style="display:flex; gap:var(--space-sm); flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary" onclick="downloadAdminHistory('csv')">
+          📥 Descarcă Istoric (CSV)
+        </button>
+        <button type="button" class="btn btn-secondary" onclick="downloadAdminHistory('json')">
+          📥 Descarcă Istoric (JSON)
+        </button>
+        <button type="button" class="btn btn-danger" onclick="openResetModal('history')">
+          🗑️ Resetează Istoricul (Comenzi, Plăți &amp; A/B)
+        </button>
+        <button type="button" class="btn btn-danger" onclick="openResetModal('full')">
+          ⚠️ Resetează Tot la Seed Inițial
+        </button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Modal Confirmare Resetare cu Opțiune de Download Istoric -->
+  <div class="admin-modal-overlay" id="reset-history-modal" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title">
+    <div class="admin-modal-box">
+      <div style="padding:var(--space-md); border-bottom:1px solid var(--color-border); display:flex; justify-content:space-between; align-items:center;">
+        <h2 id="reset-modal-title" style="font-family:var(--font-heading); font-size:17px; color:var(--color-danger); margin:0;">
+          Confirmare Resetare Istoric
+        </h2>
+        <button type="button" class="btn btn-secondary" style="padding:4px 8px; font-size:12px;" onclick="closeResetModal()" aria-label="Închide">✕</button>
+      </div>
+      <div style="padding:var(--space-md); display:flex; flex-direction:column; gap:var(--space-sm);">
+        <p id="reset-modal-description" style="font-size:13px; color:var(--color-text); line-height:1.5;"></p>
+        <div style="background:var(--color-surface-subtle); border:1px solid var(--color-border); border-radius:var(--radius-md); padding:var(--space-sm); display:flex; flex-direction:column; gap:8px;">
+          <div style="font-size:12px; font-weight:700; color:var(--color-primary);">
+            📥 Salvați istoricul înainte de ștergere (opțional):
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" style="padding:6px 12px; font-size:12px;" onclick="downloadAdminHistory('csv')">
+              Descarcă Istoric CSV (Excel)
+            </button>
+            <button type="button" class="btn btn-secondary" style="padding:6px 12px; font-size:12px;" onclick="downloadAdminHistory('json')">
+              Descarcă Istoric JSON
+            </button>
+          </div>
+        </div>
+      </div>
+      <div style="padding:var(--space-sm) var(--space-md); background:var(--color-surface-subtle); border-top:1px solid var(--color-border); display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-secondary" onclick="closeResetModal()">Anulează</button>
+        <button type="button" class="btn btn-danger" id="btn-confirm-reset-action" onclick="confirmResetAction()">
+          Confirmă și Resetează
         </button>
       </div>
     </div>
-
   </div>
 
   <script src="/js/app.js"></script>
   <script>
+    const ORDERS_PAGE_SIZE = 50;
+    let currentOrdersPage = 0;
+    let adminOrdersCache = [];
+    let adminOrderCounts = { total: 0, active: 0, paid: 0 };
+    let isAdminAuthenticated = false;
+    let adminSetupRequired = false;
+    let pendingResetMode = 'history';
+
+    function showAuthError(msg) {
+      const errEl = document.getElementById('admin-auth-error');
+      if (!errEl) return;
+      if (msg) {
+        errEl.textContent = msg;
+        errEl.style.display = 'block';
+      } else {
+        errEl.textContent = '';
+        errEl.style.display = 'none';
+      }
+    }
+
+    function applyAdminSessionUI(sessionData) {
+      isAdminAuthenticated = Boolean(sessionData && sessionData.authenticated);
+      adminSetupRequired = Boolean(sessionData && sessionData.setup_required);
+
+      const authSection = document.getElementById('admin-auth-section');
+      const mainContent = document.getElementById('admin-main-content');
+      const userPill = document.getElementById('admin-user-pill');
+      const logoutBtn = document.getElementById('btn-admin-logout');
+
+      if (isAdminAuthenticated) {
+        authSection.style.display = 'none';
+        mainContent.style.display = 'flex';
+        userPill.textContent = `👤 ${sessionData.username || 'Admin'}`;
+        userPill.style.display = 'inline-flex';
+        logoutBtn.style.display = 'inline-flex';
+        showAuthError('');
+        loadAdminOrders();
+        loadAbResults();
+        loadInventory();
+      } else {
+        authSection.style.display = 'flex';
+        mainContent.style.display = 'none';
+        userPill.style.display = 'none';
+        logoutBtn.style.display = 'none';
+
+        const titleEl = document.getElementById('admin-auth-title');
+        const subEl = document.getElementById('admin-auth-subtitle');
+        const confirmGroup = document.getElementById('admin-password-confirm-group');
+        const confirmInput = document.getElementById('admin-password-confirm-input');
+        const passInput = document.getElementById('admin-password-input');
+        const submitBtn = document.getElementById('admin-auth-submit-btn');
+
+        if (adminSetupRequired) {
+          titleEl.textContent = '🔐 Configurare Cont Administrator';
+          subEl.textContent = 'Prima accesare: creați utilizatorul și parola pentru panoul de administrare.';
+          confirmGroup.style.display = 'flex';
+          confirmInput.required = true;
+          passInput.setAttribute('autocomplete', 'new-password');
+          submitBtn.textContent = '✓ Creează Cont & Autentifică-mă';
+        } else {
+          titleEl.textContent = '🔐 Autentificare Administrator';
+          subEl.textContent = 'Introduceți datele de acces pentru a administra comenzile, stocurile și istoricul.';
+          confirmGroup.style.display = 'none';
+          confirmInput.required = false;
+          confirmInput.value = '';
+          passInput.setAttribute('autocomplete', 'current-password');
+          submitBtn.textContent = '🔑 Autentifică-te';
+        }
+      }
+    }
+
+    async function checkAdminSession() {
+      try {
+        const res = await fetch('/api/admin/session');
+        const data = await res.json();
+        if (data.success) {
+          applyAdminSessionUI(data);
+        }
+      } catch (err) {
+        showAuthError('Nu s-a putut verifica sesiunea de administrator.');
+      }
+    }
+
+    async function submitAdminAuth(event) {
+      event.preventDefault();
+      showAuthError('');
+
+      const username = (document.getElementById('admin-username-input').value || '').trim();
+      const password = document.getElementById('admin-password-input').value || '';
+      const confirmPass = document.getElementById('admin-password-confirm-input').value || '';
+
+      if (adminSetupRequired && password !== confirmPass) {
+        showAuthError('Parolele introduse nu coincid.');
+        return;
+      }
+
+      const endpoint = adminSetupRequired ? '/api/admin/setup' : '/api/admin/login';
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await res.json();
+        if (data.success && data.authenticated) {
+          document.getElementById('admin-password-input').value = '';
+          document.getElementById('admin-password-confirm-input').value = '';
+          applyAdminSessionUI(data);
+          showToast(`✓ Autentificat ca ${data.username}`, 'success');
+        } else {
+          showAuthError(data.error || 'Autentificare eșuată.');
+        }
+      } catch (err) {
+        showAuthError('Eroare de rețea la autentificare.');
+      }
+    }
+
+    async function logoutAdmin() {
+      try {
+        await fetch('/api/admin/logout', { method: 'POST' });
+      } catch {}
+      showToast('V-ați deconectat din panoul de administrare.', 'info');
+      await checkAdminSession();
+    }
+
+    async function downloadAdminHistory(format = 'csv') {
+      try {
+        const cleanFormat = format === 'json' ? 'json' : 'csv';
+        const res = await staffFetch(`/api/admin/history/export?format=${cleanFormat}`);
+        if (res.status === 401) {
+          showToast('Sesiunea a expirat. Autentificați-vă din nou.', 'warning');
+          await checkAdminSession();
+          return;
+        }
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          showToast(errData.error || 'Eroare la descărcarea istoricului.', 'error');
+          return;
+        }
+        const blob = await res.blob();
+        const disposition = res.headers.get('Content-Disposition') || '';
+        const match = /filename="([^"]+)"/.exec(disposition);
+        const fileName = match ? match[1] : `istoric_kontiki.${cleanFormat}`;
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast(`✓ Istoric descărcat (${fileName})`, 'success');
+      } catch (err) {
+        showToast('Eroare de rețea la descărcarea istoricului.', 'error');
+      }
+    }
+
+    function openResetModal(mode) {
+      pendingResetMode = mode === 'full' ? 'full' : 'history';
+      const titleEl = document.getElementById('reset-modal-title');
+      const descEl = document.getElementById('reset-modal-description');
+      const confirmBtn = document.getElementById('btn-confirm-reset-action');
+
+      if (pendingResetMode === 'full') {
+        titleEl.textContent = '⚠️ Resetare Completă la Seed Inițial';
+        descEl.textContent = 'Această acțiune va șterge toate comenzile, plățile și statisticile Testului A/B, va elibera mesele 1–12 și va reseta stocurile de ingrediente la valorile inițiale (contul de administrator rămâne salvat).';
+        confirmBtn.textContent = 'Confirmă Resetarea Completă';
+      } else {
+        titleEl.textContent = '🗑️ Resetare Istoric (Comenzi, Plăți & Test A/B)';
+        descEl.textContent = 'Această acțiune va șterge istoricul comenzilor, încasărilor și evenimentele Testului A/B și va elibera mesele 1–12, păstrând stocurile curente și contul de administrator.';
+        confirmBtn.textContent = 'Confirmă Resetarea Istoricului';
+      }
+      document.getElementById('reset-history-modal').classList.add('open');
+    }
+
+    function closeResetModal() {
+      document.getElementById('reset-history-modal').classList.remove('open');
+    }
+
+    async function confirmResetAction() {
+      const endpoint = pendingResetMode === 'full' ? '/api/admin/reset' : '/api/admin/history/reset';
+      try {
+        const res = await staffFetch(endpoint, { method: 'POST' });
+        if (res.status === 401) {
+          closeResetModal();
+          showToast('Sesiunea a expirat. Autentificați-vă din nou.', 'warning');
+          await checkAdminSession();
+          return;
+        }
+        const data = await res.json();
+        if (data.success) {
+          closeResetModal();
+          showToast(`✓ ${data.message || 'Resetare efectuată cu succes!'}`, 'success');
+          currentOrdersPage = 0;
+          scheduleInventoryReload();
+          scheduleAdminOrdersReload();
+          scheduleAbReload();
+        } else {
+          showToast(`Eroare: ${data.error}`, 'error');
+        }
+      } catch (err) {
+        showToast('Eroare la resetarea istoricului.', 'error');
+      }
+    }
+
+    // Populare selector mese 1-12 pentru filtrare
+    (function initTableFilter() {
+      const sel = document.getElementById('filter-table-number');
+      for (let i = 1; i <= 12; i++) {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = `Masa ${i}`;
+        sel.appendChild(opt);
+      }
+    })();
+
+    function onAdminFilterChange() {
+      currentOrdersPage = 0;
+      loadAdminOrders();
+    }
+
+    function changeOrdersPage(delta) {
+      const next = currentOrdersPage + delta;
+      if (next < 0) return;
+      currentOrdersPage = next;
+      loadAdminOrders();
+    }
+
+    async function loadAdminOrders() {
+      try {
+        const statusFilter = document.getElementById('filter-order-status').value;
+        const paymentFilter = document.getElementById('filter-payment-status').value;
+        const tableFilter = document.getElementById('filter-table-number').value;
+
+        const params = new URLSearchParams({
+          sort: 'desc',
+          limit: String(ORDERS_PAGE_SIZE),
+          offset: String(currentOrdersPage * ORDERS_PAGE_SIZE),
+          includeCounts: 'true'
+        });
+        if (statusFilter === 'active') {
+          params.set('activeOnly', 'true');
+        } else if (statusFilter !== 'all') {
+          params.set('status', statusFilter);
+        }
+        if (paymentFilter === 'Online') {
+          params.set('payment_method', 'Online');
+        } else if (paymentFilter !== 'all') {
+          params.set('payment_status', paymentFilter);
+        }
+        if (tableFilter !== 'all') {
+          params.set('table_number', tableFilter);
+        }
+
+        const res = await staffFetch(`/api/orders?${params.toString()}`);
+        const data = await res.json();
+        if (data.success) {
+          adminOrdersCache = data.orders || [];
+          adminOrderCounts = data.counts || {
+            total: adminOrdersCache.length,
+            active: adminOrdersCache.filter(o => o.status !== 'achitată').length,
+            paid: adminOrdersCache.filter(o => o.payment_status === 'achitată').length
+          };
+          renderAdminOrders();
+        }
+      } catch (err) {
+        console.error('Eroare listă comenzi admin:', err);
+      }
+    }
+
+    function formatPaymentBadge(ord) {
+      if (ord.payment_status === 'achitată') {
+        const methodText = ord.payment_method === 'Online'
+          ? '💳 Achitată Online'
+          : (ord.payment_method === 'Card' ? '💳 Card (POS)' : '💵 Numerar');
+        const pdfLink = ord.pdf_url
+          ? `<div style="margin-top:4px;"><a href="${escapeHtml(ord.pdf_url)}" target="_blank" class="btn btn-secondary" style="padding:3px 8px; font-size:11px;">📄 Notă de Plată PDF</a></div>`
+          : '';
+        return `<span class="badge badge-success">${escapeHtml(methodText)}</span>${pdfLink}`;
+      }
+      return `<span class="badge badge-warning">⏳ Neachitată</span>`;
+    }
+
+    function formatOrderStatusBadge(status) {
+      if (status === 'gata') return `<span class="badge badge-success">✓ Gata</span>`;
+      if (status === 'servită') return `<span class="badge badge-info">🍽️ Servită</span>`;
+      if (status === 'achitată') return `<span class="badge badge-success">✓ Finalizată</span>`;
+      return `<span class="badge badge-warning">${escapeHtml(status)}</span>`;
+    }
+
+    function renderAdminOrders() {
+      const tbody = document.getElementById('admin-orders-tbody');
+
+      document.getElementById('stat-orders-total').textContent = `Total comenzi: ${adminOrderCounts.total}`;
+      document.getElementById('stat-orders-active').textContent = `Active: ${adminOrderCounts.active}`;
+      document.getElementById('stat-orders-paid').textContent = `Achitate: ${adminOrderCounts.paid}`;
+
+      document.getElementById('orders-page-info').textContent = `Pagina ${currentOrdersPage + 1} (${adminOrdersCache.length} afișate)`;
+      document.getElementById('btn-orders-prev').disabled = currentOrdersPage === 0;
+      document.getElementById('btn-orders-next').disabled = adminOrdersCache.length < ORDERS_PAGE_SIZE;
+
+      if (adminOrdersCache.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:var(--color-text-muted);">Nu există comenzi care să corespundă filtrelor selectate.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = '';
+      for (const ord of adminOrdersCache) {
+        const tr = document.createElement('tr');
+        const timeStr = new Date(ord.placed_at).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
+        const dateStr = new Date(ord.placed_at).toLocaleDateString('ro-RO');
+
+        const itemsHtml = (ord.items || []).map(it => {
+          const extrasStr = (it.extras && it.extras.length > 0)
+            ? ` <span style="color:var(--color-text-muted);">(${it.extras.map(e => `+ ${escapeHtml(e.name)}`).join(', ')})</span>`
+            : '';
+          return `<div>• <strong>${it.quantity}x</strong> ${escapeHtml(it.dish_name || it.dish_id)}${extrasStr}</div>`;
+        }).join('');
+
+        tr.innerHTML = `
+          <td>
+            <strong>#${escapeHtml(ord.id.slice(-6))}</strong>
+            <div style="font-size:11px; color:var(--color-text-muted);">${escapeHtml(timeStr)} · ${escapeHtml(dateStr)}</div>
+          </td>
+          <td><span class="badge badge-info">Masa ${ord.table_number}</span></td>
+          <td><div class="order-items-mini">${itemsHtml || '—'}</div></td>
+          <td><strong>${Number(ord.total_price).toFixed(2).replace('.', ',')} LEI</strong></td>
+          <td>${formatOrderStatusBadge(ord.status)}</td>
+          <td>${formatPaymentBadge(ord)}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
     async function loadInventory() {
       try {
-        const res = await fetch('/api/admin/inventory');
+        const res = await staffFetch('/api/admin/inventory');
         const data = await res.json();
         const tbody = document.getElementById('inventory-tbody');
 
@@ -178,18 +813,18 @@
           const isLow = ing.current_stock <= ing.min_threshold;
           const tr = document.createElement('tr');
           tr.innerHTML = `
-            <td><strong>${ing.name}</strong> <span style="font-size:11px; color:var(--color-text-muted);">(${ing.id})</span></td>
-            <td><span class="badge badge-info">${ing.unit}</span></td>
+            <td><strong>${escapeHtml(ing.name)}</strong> <span style="font-size:11px; color:var(--color-text-muted);">(${escapeHtml(ing.id)})</span></td>
+            <td><span class="badge badge-info">${escapeHtml(ing.unit)}</span></td>
             <td>
               <span class="stock-val-pill ${isLow ? 'stock-low' : 'stock-ok'}">
-                ${ing.current_stock} ${ing.unit} ${isLow ? '⚠️ Stoc Critic' : '✓ OK'}
+                ${ing.current_stock} ${escapeHtml(ing.unit)} ${isLow ? '⚠️ Stoc Critic' : '✓ OK'}
               </span>
             </td>
-            <td>${ing.min_threshold} ${ing.unit}</td>
+            <td>${ing.min_threshold} ${escapeHtml(ing.unit)}</td>
             <td>
               <div class="restock-form">
-                <input type="number" class="restock-input" id="restock-${ing.id}" value="10" min="1" max="200">
-                <button class="btn btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="restock('${ing.id}')">
+                <input type="number" class="restock-input" id="restock-${escapeHtml(ing.id)}" aria-label="Cantitate aprovizionare ${escapeHtml(ing.name)}" value="10" min="1" max="200">
+                <button class="btn btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="restock('${escapeHtml(ing.id)}')">
                   + Adaugă
                 </button>
               </div>
@@ -211,7 +846,7 @@
       }
 
       try {
-        const res = await fetch('/api/admin/restock', {
+        const res = await staffFetch('/api/admin/restock', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ingredient_id: ingredientId, quantity })
@@ -219,7 +854,7 @@
         const data = await res.json();
         if (data.success) {
           showToast(`✓ Aprovizionat: +${quantity} ${data.ingredient.unit} ${data.ingredient.name}`, 'success');
-          loadInventory();
+          scheduleInventoryReload();
         } else {
           showToast(`Eroare: ${data.error}`, 'error');
         }
@@ -228,31 +863,72 @@
       }
     }
 
-    async function resetDatabase() {
-      if (!confirm('Sunteți sigur că doriți resetarea completă a bazei de date? Toate comenzile active și plățile vor fi curățate.')) {
-        return;
-      }
-
+    async function loadAbResults() {
       try {
-        const res = await fetch('/api/admin/reset', { method: 'POST' });
+        const res = await staffFetch('/api/ab/results?experiment=extras_upsell_v1');
         const data = await res.json();
-        if (data.success) {
-          showToast('✓ Baza de date a fost resetată cu succes!', 'success');
-          loadInventory();
+        const tbody = document.getElementById('ab-results-tbody');
+        if (!data.success || !tbody) return;
+
+        document.getElementById('ab-stat-views').textContent = `Afișări totale: ${data.total_views}`;
+        document.getElementById('ab-stat-conversions').textContent = `Comenzi cu Extra: ${data.total_conversions}`;
+
+        const winnerEl = document.getElementById('ab-stat-winner');
+        if (data.winner === 'A' || data.winner === 'B') {
+          winnerEl.className = 'badge badge-success';
+          winnerEl.textContent = `🏆 Câștigător: Varianta ${data.winner} (+${data.uplift_pct} pp)`;
+        } else if (data.winner === 'egal') {
+          winnerEl.className = 'badge badge-info';
+          winnerEl.textContent = '⚖️ Egalitate între variante';
         } else {
-          showToast(`Eroare: ${data.error}`, 'error');
+          winnerEl.className = 'badge badge-warning';
+          winnerEl.textContent = '⏳ Date insuficiente (deschideți A și B)';
+        }
+
+        const descriptions = {
+          A: 'Control: listă standard alfabetică fără etichete de recomandare',
+          B: 'Test: extra-uri potrivite preparatului afișate primele cu badge ★ Recomandat'
+        };
+
+        tbody.innerHTML = '';
+        for (const v of data.variants || []) {
+          const isWinner = data.winner === v.variant;
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>
+              <span class="badge ${v.variant === 'B' ? 'badge-warning' : 'badge-info'}">Varianta ${escapeHtml(v.variant)}</span>
+              ${isWinner ? '<span class="badge badge-success" style="margin-left:4px;">★ Lider</span>' : ''}
+            </td>
+            <td style="font-size:12px; color:var(--color-text-muted);">${escapeHtml(descriptions[v.variant] || '')}</td>
+            <td><strong>${v.views}</strong> <span style="font-size:11px; color:var(--color-text-muted);">(${v.unique_views} unici)</span></td>
+            <td><strong>${v.conversions}</strong> <span style="font-size:11px; color:var(--color-text-muted);">(${v.unique_conversions} unici)</span></td>
+            <td><strong style="color:var(--color-primary); font-size:15px;">${Number(v.conversion_rate).toFixed(2).replace('.', ',')}%</strong></td>
+          `;
+          tbody.appendChild(tr);
         }
       } catch (err) {
-        showToast('Eroare la resetarea bazei de date', 'error');
+        console.error('Eroare statistici Test A/B:', err);
       }
     }
 
-    loadInventory();
+    const scheduleAdminOrdersReload = debounce(() => { if (isAdminAuthenticated) loadAdminOrders(); }, 180);
+    const scheduleInventoryReload = debounce(() => { if (isAdminAuthenticated) loadInventory(); }, 180);
+    const scheduleAbReload = debounce(() => { if (isAdminAuthenticated) loadAbResults(); }, 180);
 
-    // Actualizare live via SSE
-    sseClient.on('stock:update', () => loadInventory());
-    sseClient.on('order:new', () => loadInventory());
-    sseClient.on('system:reset', () => loadInventory());
+    checkAdminSession();
+
+    // Actualizare live via SSE (cu debounce pentru rafale multi-eveniment)
+    sseClient.on('stock:update', scheduleInventoryReload);
+    sseClient.on('order:new', () => { scheduleInventoryReload(); scheduleAdminOrdersReload(); });
+    sseClient.on('order:status', scheduleAdminOrdersReload);
+    sseClient.on('payment:done', scheduleAdminOrdersReload);
+    sseClient.on('ab:event', scheduleAbReload);
+    sseClient.on('system:reset', () => {
+      currentOrdersPage = 0;
+      scheduleInventoryReload();
+      scheduleAdminOrdersReload();
+      scheduleAbReload();
+    });
   </script>
 </body>
 </html>

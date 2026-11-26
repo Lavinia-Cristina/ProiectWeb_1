@@ -4,16 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Meniu Digital Complet · Restaurant Kon Tiki</title>
-  <meta name="description" content="Meniul complet al Restaurantului Kon Tiki: 93 de preparate tradiționale cu prețuri oficiale în lei, gramaje și cele 15 grupe de alergeni conform Directivei CE 2000-13 / H.G. 751/2008.">
+  <meta name="description" content="Meniul complet al Restaurantului Kon Tiki: 100 de preparate tradiționale cu prețuri oficiale în lei, gramaje și cele 15 grupe de alergeni conform Directivei CE 2000-13 / H.G. 751/2008.">
   <link rel="canonical" href="https://restaurantkontiki.ro/client-menu.html">
 
   <!-- OpenGraph / Social Graph -->
   <meta property="og:type" content="restaurant.menu">
   <meta property="og:title" content="Meniu Digital Complet · Restaurant Kon Tiki">
-  <meta property="og:description" content="Descoperă ciorbele tradiționale, preparatele la grătar și deserturile Kon Tiki. Disponibilitate live din stoc pentru 12 mese.">
+  <meta property="og:description" content="Descoperă ciorbele tradiționale, preparatele la grătar și deserturile Kon Tiki. Disponibilitate live din stoc pentru 12 mese și plată online.">
   <meta property="og:url" content="https://restaurantkontiki.ro/client-menu.html">
   <meta property="og:locale" content="ro_RO">
-  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:card" content="summary">
 
   <!-- Schema.org JSON-LD: Restaurant & Menu Structured Data (pentru motoare de căutare & AI Overviews) -->
   <script type="application/ld+json">
@@ -21,30 +21,39 @@
     "@context": "https://schema.org",
     "@type": "Menu",
     "name": "Meniu Oficial Restaurant Kon Tiki",
-    "description": "Meniu complet cu 93 preparate, gramaje, prețuri în lei și lista celor 15 grupe de alergeni.",
+    "description": "Meniu complet cu 100 preparate, gramaje, prețuri în lei și lista celor 15 grupe de alergeni.",
     "inLanguage": "ro",
     "mainEntityOfPage": "https://restaurantkontiki.ro/client-menu.html",
     "hasMenuSection": [
       {
         "@type": "MenuSection",
         "name": "Ciorbe",
-        "description": "Ciorbă de burtă renumită, ciorbă de văcuță, ciorbă de fasole și pui."
+        "description": "Ciorbă de burtă, ciorbă de porc ardelenească, perișoare, văcuță, fasole și legume.",
+        "hasMenuItem": [
+          { "@type": "MenuItem", "name": "Ciorbă de burtă", "offers": { "@type": "Offer", "price": "24.00", "priceCurrency": "RON" } },
+          { "@type": "MenuItem", "name": "Ciorbă țărănească de văcuță", "offers": { "@type": "Offer", "price": "18.00", "priceCurrency": "RON" } }
+        ]
       },
+      { "@type": "MenuSection", "name": "Preparate Pui", "description": "Piept și pulpă la grătar, șnițel pane și parizian, ficăței și crispy de pui." },
+      { "@type": "MenuSection", "name": "Preparate Vită", "description": "Mușchi de vită la grătar, mușchi ciobănesc, creier pane, fudulii de mânzat, gulaș." },
+      { "@type": "MenuSection", "name": "Preparate Porc", "description": "Cotlet și ceafă la grătar, șnițel, Cordon Bleu, mușchi sibian, ciolan și tochitură." },
+      { "@type": "MenuSection", "name": "Alte Preparate", "description": "Cașcaval pane, mititei, crenvurști, mămăliguță cu brânză și smântână, sarmale cu costiță." },
+      { "@type": "MenuSection", "name": "Pește", "description": "Șalău parizian, șalău în fulgi și păstrăv la grătar." },
+      { "@type": "MenuSection", "name": "Oaie", "description": "Pastramă de oaie și virșli." },
+      { "@type": "MenuSection", "name": "Garnituri", "description": "Cartofi prăjiți, natur, țărănești, cu brânză, piure, legume la grătar și iahnie de fasole." },
+      { "@type": "MenuSection", "name": "Salate", "description": "Salate proaspete și murături asortate." },
       {
         "@type": "MenuSection",
-        "name": "Preparate Calde & Grătar",
-        "description": "Preparate tradiționale din carne de pui, vită, porc și pește proaspăt."
+        "name": "Desert",
+        "description": "Papanași, tiramisu, clătite cu gem/Finetti/brânză și înghețată.",
+        "hasMenuItem": [
+          { "@type": "MenuItem", "name": "Papanași", "offers": { "@type": "Offer", "price": "20.00", "priceCurrency": "RON" } }
+        ]
       },
-      {
-        "@type": "MenuSection",
-        "name": "Garnituri & Salate",
-        "description": "Cartofi prăjiți, piure, mămăligă, salate proaspete și murături asortate."
-      },
-      {
-        "@type": "MenuSection",
-        "name": "Deserturi & Băuturi",
-        "description": "Papanași tradiționali, clătite, băuturi răcoritoare și cafea."
-      }
+      { "@type": "MenuSection", "name": "Băuturi Răcoritoare", "description": "Apă minerală, răcoritoare și limonadă." },
+      { "@type": "MenuSection", "name": "Bere", "description": "Bere blondă și fără alcool." },
+      { "@type": "MenuSection", "name": "Vin & Cafea", "description": "Vinul casei, Sauvignon Blanche Jidvei, cafea expresso, filtru și ceai." },
+      { "@type": "MenuSection", "name": "Diverse & Extra", "description": "Smântână, ardei murați/verzi, mujdei, pâine, ceapă roșie și brânză suplimentară." }
     ]
   }
   </script>
@@ -380,6 +389,36 @@
       box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.08);
       z-index: 70;
     }
+
+    /* Stiluri Test A/B pentru opțiuni Extra în modal */
+    .extra-option-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      background: var(--color-surface-subtle);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      cursor: pointer;
+      gap: 8px;
+    }
+    .extra-option-recommended {
+      border-color: var(--color-accent);
+      box-shadow: var(--shadow-card);
+    }
+    .extra-rec-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: var(--radius-full);
+      background: var(--color-accent);
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      white-space: nowrap;
+    }
   </style>
 </head>
 <body>
@@ -435,8 +474,8 @@
 
     <!-- Listă Preparate Meniu -->
     <main class="menu-content" id="dishes-container">
-      <div style="text-align: center; padding: 40px; color: var(--color-text-muted);">
-        Se încarcă meniul complet Kon Tiki și lista oficială de alergeni...
+      <div style="text-align: center; padding: 24px; color: var(--color-text-muted);">
+        Se încarcă meniul complet Kon Tiki (100 preparate în 14 categorii: Ciorbe, Preparate Pui, Vită, Porc, Alte Preparate, Pește, Oaie, Garnituri, Salate, Desert, Băuturi Răcoritoare, Bere, Vin & Cafea, Diverse & Extra) și lista oficială de alergeni...
       </div>
     </main>
 
@@ -458,15 +497,20 @@
     </section>
 
     <!-- Footer Bar -->
-    <footer class="order-status-bar">
-      <div>
+    <footer class="order-status-bar" style="gap:8px; flex-wrap:wrap;">
+      <div style="flex:1; min-width:140px;">
         <div style="font-size: 11px; color: var(--color-text-muted);">Comandă la Masa dvs.?</div>
         <div style="font-size: 13px; font-weight: 700;" id="table-status-label">Verifică stadiul preparării</div>
       </div>
-      <a href="/order-status.html" id="order-status-link" class="btn btn-primary" style="font-size:12px; padding:8px 14px;">
-        <span>Stadiu Comandă Masă</span>
-        <span aria-hidden="true">→</span>
-      </a>
+      <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+        <button type="button" id="footer-pay-online-btn" class="btn btn-secondary" onclick="openOnlineBillModal()" style="display:none; font-size:12px; padding:8px 12px; border-color:var(--color-primary); color:var(--color-primary); font-weight:700;">
+          💳 Plătește Online
+        </button>
+        <a href="/order-status.html" id="order-status-link" class="btn btn-primary" style="font-size:12px; padding:8px 14px;">
+          <span>Stadiu Comandă Masă</span>
+          <span aria-hidden="true">→</span>
+        </a>
+      </div>
     </footer>
 
   </div>
@@ -560,20 +604,38 @@
         <div style="display:flex; align-items:center; justify-content:space-between; background:var(--color-surface-subtle); padding:10px 14px; border-radius:var(--radius-md); border:1px solid var(--color-border);">
           <span style="font-weight:700; font-size:14px;">Număr Porții:</span>
           <div style="display:flex; align-items:center; gap:10px;">
-            <button type="button" class="btn btn-secondary" onclick="changeOrderQty(-1)" style="width:34px; height:34px; padding:0; font-size:18px; font-weight:700;">−</button>
+            <button type="button" class="btn btn-secondary" onclick="changeOrderQty(-1)" aria-label="Scade numărul de porții" style="width:34px; height:34px; padding:0; font-size:18px; font-weight:700;">−</button>
             <span id="order-modal-qty" style="font-size:17px; font-weight:700; min-width:24px; text-align:center;">1</span>
-            <button type="button" class="btn btn-secondary" onclick="changeOrderQty(1)" style="width:34px; height:34px; padding:0; font-size:18px; font-weight:700;">+</button>
+            <button type="button" class="btn btn-secondary" onclick="changeOrderQty(1)" aria-label="Crește numărul de porții" style="width:34px; height:34px; padding:0; font-size:18px; font-weight:700;">+</button>
           </div>
         </div>
 
         <!-- Opțiuni Extra Disponibile -->
         <div id="order-modal-extras-section">
-          <div style="font-size:12px; font-weight:700; color:var(--color-text-muted); text-transform:uppercase; margin-bottom:8px;">
+          <div id="order-extras-heading" style="font-size:12px; font-weight:700; color:var(--color-text-muted); text-transform:uppercase; margin-bottom:8px;">
             Opțiuni Extra (consumă stoc):
           </div>
           <div id="order-modal-extras-list" style="display:flex; flex-direction:column; gap:6px;">
             <!-- Populate dinamic -->
           </div>
+        </div>
+
+        <!-- Opțiuni Plată (La masă/casier sau Online cu cardul) -->
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <div style="font-size:12px; font-weight:700; color:var(--color-text-muted); text-transform:uppercase;">
+            Metodă de Plată:
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <label style="display:flex; align-items:center; gap:6px; padding:8px 10px; background:var(--color-surface-subtle); border:1px solid var(--color-border); border-radius:var(--radius-sm); font-size:12px; font-weight:600; cursor:pointer;">
+              <input type="radio" name="order-pay-mode" value="later" checked onchange="toggleOrderOnlineCardFields()">
+              <span>🧾 Plată la final (Casier)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:6px; padding:8px 10px; background:var(--color-surface-subtle); border:1px solid var(--color-border); border-radius:var(--radius-sm); font-size:12px; font-weight:600; cursor:pointer;">
+              <input type="radio" name="order-pay-mode" value="online" onchange="toggleOrderOnlineCardFields()">
+              <span>💳 Plată Online (Card)</span>
+            </label>
+          </div>
+          <div id="order-online-card-container" style="display:none;"></div>
         </div>
 
         <!-- Indicator Masă & Total -->
@@ -590,9 +652,62 @@
       </div>
       <div style="padding: var(--space-sm) var(--space-md); background:var(--color-surface-subtle); border-top:1px solid var(--color-border); display:flex; justify-content:space-between; gap:8px;">
         <button class="btn btn-secondary" onclick="closeOrderModal()" style="font-size:12px;">Anulează</button>
-        <button class="btn btn-primary" onclick="confirmAndPlaceOrder()" style="font-size:13px; padding:8px 16px;">
+        <button class="btn btn-primary" id="btn-confirm-place-order" onclick="confirmAndPlaceOrder()" style="font-size:13px; padding:8px 16px;">
           🚀 Trimite Comanda la Bucătărie
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 4: Plată Online pentru Consumația Activă a Mesei -->
+  <div class="modal-overlay" id="online-bill-modal" role="dialog" aria-modal="true" aria-labelledby="online-bill-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <h2 id="online-bill-title" style="font-family:var(--font-heading); font-size:17px; color:var(--color-primary); margin:0;">
+            💳 Plată Online Notă · <span id="online-bill-table-label">Masa 1</span>
+          </h2>
+          <div style="font-size:12px; color:var(--color-text-muted);">
+            Achită online consumația curentă neachitată a mesei.
+          </div>
+        </div>
+        <button class="btn btn-secondary" style="padding:4px 8px; font-size:12px;" onclick="closeOnlineBillModal()" aria-label="Închide">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="online-bill-items-list" style="background:var(--color-surface-subtle); border:1px solid var(--color-border); border-radius:var(--radius-sm); padding:10px; font-size:12px;"></div>
+        <div style="display:flex; justify-content:space-between; font-weight:700; font-size:16px; color:var(--color-primary);">
+          <span>Total de plată (server):</span>
+          <span id="online-bill-total-display">0,00 lei</span>
+        </div>
+        <div id="bill-online-card-container"></div>
+      </div>
+      <div style="padding: var(--space-sm) var(--space-md); background:var(--color-surface-subtle); border-top:1px solid var(--color-border); display:flex; justify-content:space-between; gap:8px;">
+        <button class="btn btn-secondary" onclick="closeOnlineBillModal()" style="font-size:12px;">Anulează</button>
+        <button class="btn btn-primary" onclick="confirmPayTableBillOnline()" style="font-size:13px; padding:8px 16px;">
+          💳 Confirmă Plata Online
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 5: Confirmare Plată Online & Notă de Plată PDF -->
+  <div class="modal-overlay" id="online-payment-success-modal" role="dialog" aria-modal="true" aria-labelledby="online-success-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 id="online-success-title" style="font-family:var(--font-heading); font-size:17px; color:var(--color-success); margin:0;">
+          ✓ Plată Online Confirmată!
+        </h2>
+        <button class="btn btn-secondary" style="padding:4px 8px; font-size:12px;" onclick="closeOnlineSuccessModal()" aria-label="Închide">✕</button>
+      </div>
+      <div class="modal-body" style="text-align:center;">
+        <p id="online-success-summary" style="font-size:13px; color:var(--color-text); line-height:1.5;"></p>
+        <a id="online-success-pdf-link" href="#" target="_blank" class="btn btn-secondary" style="display:inline-flex; justify-content:center; padding:10px 14px;">
+          📥 Descarcă Nota de Plată PDF
+        </a>
+      </div>
+      <div style="padding: var(--space-sm) var(--space-md); background:var(--color-surface-subtle); border-top:1px solid var(--color-border); display:flex; justify-content:space-between; gap:8px;">
+        <button class="btn btn-secondary" onclick="closeOnlineSuccessModal()" style="font-size:12px;">Rămâi la Meniu</button>
+        <a id="online-success-status-link" href="/order-status.html" class="btn btn-primary" style="font-size:12px;">Vezi Stadiul Comenzii →</a>
       </div>
     </div>
   </div>
@@ -668,6 +783,7 @@
         }).catch(() => {});
         showToast(`Ați selectat Masa ${tableNumber}`, 'info');
       }
+      loadTableUnpaidSummary();
     }
 
     // Notificare inițială către server pentru sincronizare cu waiter și order-status
@@ -709,15 +825,20 @@
       }
     }
 
+    let lastMenuSignature = '';
     async function loadMenu() {
       try {
         const res = await fetch('/api/menu');
         const data = await res.json();
         if (data.success) {
-          allMenuData = data.menu;
           allExtrasData = data.extras || [];
-          renderCategoryTabs();
-          filterMenu();
+          const nextSignature = data.menu.map(d => `${d.id}:${d.is_available ? 1 : 0}:${d.price}`).join('|');
+          allMenuData = data.menu;
+          if (nextSignature !== lastMenuSignature) {
+            lastMenuSignature = nextSignature;
+            renderCategoryTabs();
+            filterMenu();
+          }
         }
       } catch (err) {
         console.error('Eroare încărcare meniu:', err);
@@ -856,8 +977,8 @@
         const item = document.createElement('div');
         item.className = 'allergen-def-item';
         item.innerHTML = `
-          <div class="allergen-def-title">${a.id}. ${a.name}</div>
-          <div style="font-size:12px; color:var(--color-text-muted);">${a.details}</div>
+          <div class="allergen-def-title">${escapeHtml(a.id)}. ${escapeHtml(a.name)}</div>
+          <div style="font-size:12px; color:var(--color-text-muted);">${escapeHtml(a.details)}</div>
         `;
         container.appendChild(item);
       }
@@ -894,8 +1015,8 @@
           const box = document.createElement('div');
           box.className = 'allergen-def-item';
           box.innerHTML = `
-            <div class="allergen-def-title">Grupa ${id}: ${info ? info.name : id}</div>
-            <div style="font-size:12px; color:var(--color-text-muted);">${info ? info.details : ''}</div>
+            <div class="allergen-def-title">Grupa ${escapeHtml(id)}: ${escapeHtml(info ? info.name : id)}</div>
+            <div style="font-size:12px; color:var(--color-text-muted);">${escapeHtml(info ? info.details : '')}</div>
           `;
           detailsContainer.appendChild(box);
         }
@@ -910,6 +1031,88 @@
 
     let currentOrderingDish = null;
     let currentOrderQty = 1;
+    let currentOrderHasExtras = false;
+    let currentUnpaidOrders = [];
+    let currentUnpaidTotal = 0;
+
+    // Test A/B (extras_upsell_v1): alocare 50/50 + preview via ?ab=A|B
+    const AB_EXPERIMENT = 'extras_upsell_v1';
+    let abVisitorId = localStorage.getItem('kt_ab_visitor_id') || '';
+    let abVariant = localStorage.getItem(`kt_ab_variant_${AB_EXPERIMENT}`) || 'A';
+
+    async function initAbTest() {
+      try {
+        const forcedParam = (urlParams.get('ab') || '').trim().toUpperCase();
+        const query = new URLSearchParams({ experiment: AB_EXPERIMENT });
+        if (abVisitorId) query.set('visitor_id', abVisitorId);
+        if (forcedParam === 'A' || forcedParam === 'B') query.set('force', forcedParam);
+
+        const res = await fetch(`/api/ab/assign?${query.toString()}`);
+        const data = await res.json();
+        if (data.success) {
+          abVisitorId = data.visitor_id;
+          abVariant = data.variant;
+          localStorage.setItem('kt_ab_visitor_id', abVisitorId);
+          if (!data.forced) {
+            localStorage.setItem(`kt_ab_variant_${AB_EXPERIMENT}`, abVariant);
+          }
+        }
+      } catch {}
+    }
+
+    function trackAbEvent(eventType, metadata = {}) {
+      if (!abVisitorId) {
+        abVisitorId = `ab-local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        localStorage.setItem('kt_ab_visitor_id', abVisitorId);
+      }
+      return fetch('/api/ab/event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({
+          experiment: AB_EXPERIMENT,
+          variant: abVariant === 'B' ? 'B' : 'A',
+          visitor_id: abVisitorId,
+          event_type: eventType,
+          metadata
+        })
+      }).catch(() => {});
+    }
+
+    function getRecommendedExtraIdsForDish(dish) {
+      const cat = (dish && dish.category) || '';
+      if (cat === 'Ciorbe') {
+        return new Set(['extra_smantana', 'extra_ardei_murati', 'extra_paine']);
+      }
+      if (cat === 'Garnituri') {
+        return new Set(['extra_branza', 'extra_mujdei']);
+      }
+      if (cat.startsWith('Preparate') || cat === 'Pește' || cat === 'Oaie' || cat === 'Alte Preparate') {
+        return new Set(['extra_mujdei', 'extra_paine', 'extra_ceapa_rosie']);
+      }
+      return new Set(['extra_paine']);
+    }
+
+    function getSelectedOrderPayMode() {
+      const checked = document.querySelector('input[name="order-pay-mode"]:checked');
+      return checked ? checked.value : 'later';
+    }
+
+    function toggleOrderOnlineCardFields() {
+      const mode = getSelectedOrderPayMode();
+      const container = document.getElementById('order-online-card-container');
+      const submitBtn = document.getElementById('btn-confirm-place-order');
+      if (mode === 'online') {
+        if (!container.innerHTML) {
+          container.innerHTML = buildOnlineCardFieldsHtml('order');
+        }
+        container.style.display = 'block';
+        submitBtn.textContent = '💳 Plătește Online & Trimite Comanda';
+      } else {
+        container.style.display = 'none';
+        submitBtn.textContent = '🚀 Trimite Comanda la Bucătărie';
+      }
+    }
 
     function openOrderModal(dishId) {
       const dish = allMenuData.find(d => d.id === dishId);
@@ -922,27 +1125,50 @@
       document.getElementById('order-modal-qty').textContent = currentOrderQty;
       document.getElementById('order-modal-table-label').textContent = `Masa ${tableNumber}`;
 
+      const laterRadio = document.querySelector('input[name="order-pay-mode"][value="later"]');
+      if (laterRadio) laterRadio.checked = true;
+      toggleOrderOnlineCardFields();
+
       // Populează opțiuni extra disponibile (dacă preparatul nu este el însuși un produs extra)
       const isExtraDish = dish.category === 'Diverse & Extra' || dish.id.startsWith('diverse_') || dish.id.startsWith('extra_');
       const extrasContainer = document.getElementById('order-modal-extras-list');
+      const extrasHeading = document.getElementById('order-extras-heading');
       extrasContainer.innerHTML = '';
+      currentOrderHasExtras = !isExtraDish && Boolean(allExtrasData && allExtrasData.length > 0);
       
-      if (isExtraDish || !allExtrasData || allExtrasData.length === 0) {
+      if (!currentOrderHasExtras) {
         document.getElementById('order-modal-extras-section').style.display = 'none';
       } else {
         document.getElementById('order-modal-extras-section').style.display = 'block';
-        allExtrasData.forEach(ex => {
+        const isVariantB = abVariant === 'B';
+        const recommendedIds = isVariantB ? getRecommendedExtraIdsForDish(dish) : new Set();
+
+        if (extrasHeading) {
+          extrasHeading.textContent = isVariantB
+            ? '★ Completează preparatul — Recomandări Extra:'
+            : 'Opțiuni Extra (consumă stoc):';
+        }
+
+        const orderedExtras = isVariantB
+          ? [...allExtrasData].sort((a, b) => Number(recommendedIds.has(b.id)) - Number(recommendedIds.has(a.id)))
+          : allExtrasData;
+
+        orderedExtras.forEach(ex => {
+          const isRec = isVariantB && recommendedIds.has(ex.id);
           const label = document.createElement('label');
-          label.style.cssText = 'display:flex; align-items:center; justify-content:space-between; padding:8px 10px; background:var(--color-surface-subtle); border:1px solid var(--color-border); border-radius:var(--radius-sm); font-size:13px; cursor:pointer;';
+          label.className = `extra-option-card ${isRec ? 'extra-option-recommended' : ''}`;
           label.innerHTML = `
-            <div style="display:flex; align-items:center; gap:8px;">
-              <input type="checkbox" value="${ex.id}" data-price="${ex.price}" onchange="updateOrderModalTotal()" style="cursor:pointer; width:16px; height:16px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <input type="checkbox" value="${escapeHtml(ex.id)}" data-price="${Number(ex.price)}" onchange="updateOrderModalTotal()" style="cursor:pointer; width:16px; height:16px;">
               <span>${escapeHtml(ex.name)}</span>
+              ${isRec ? '<span class="extra-rec-badge">★ Recomandat</span>' : ''}
             </div>
-            <span style="font-weight:700; color:var(--color-primary); font-size:12px;">+${Number(ex.price).toFixed(2).replace('.', ',')} lei</span>
+            <span style="font-weight:700; color:var(--color-primary); font-size:12px; white-space:nowrap;">+${Number(ex.price).toFixed(2).replace('.', ',')} lei</span>
           `;
           extrasContainer.appendChild(label);
         });
+
+        trackAbEvent('view', { dish_id: dish.id, category: dish.category });
       }
 
       updateOrderModalTotal();
@@ -981,7 +1207,16 @@
 
     async function confirmAndPlaceOrder() {
       if (!currentOrderingDish) return;
-      
+
+      const payOnline = getSelectedOrderPayMode() === 'online';
+      if (payOnline) {
+        const cardCheck = validateOnlineCardFields('order');
+        if (!cardCheck.valid) {
+          showToast(cardCheck.error, 'error');
+          return;
+        }
+      }
+
       const selectedExtras = [];
       document.querySelectorAll('#order-modal-extras-list input:checked').forEach(chk => {
         selectedExtras.push(chk.value);
@@ -990,6 +1225,7 @@
       try {
         const payload = {
           table_number: tableNumber,
+          pay_online: payOnline,
           items: [{
             dish_id: currentOrderingDish.id,
             quantity: currentOrderQty,
@@ -1004,11 +1240,26 @@
         });
         const data = await res.json();
         if (data.success) {
+          if (currentOrderHasExtras && selectedExtras.length > 0) {
+            await trackAbEvent('conversion', {
+              dish_id: currentOrderingDish.id,
+              extras_count: selectedExtras.length,
+              order_id: data.order.order_id
+            });
+          }
           closeOrderModal();
-          showToast(`✓ Comanda a fost trimisă la bucătărie pentru Masa ${tableNumber}!`, 'success');
-          setTimeout(() => {
-            window.location.href = `/order-status.html?masa=${tableNumber}`;
-          }, 800);
+          scheduleTableUnpaidReload();
+          if (payOnline) {
+            showOnlinePaymentSuccessModal({
+              message: `Comanda pentru <strong>Masa ${tableNumber}</strong> (${Number(data.order.total_price).toFixed(2).replace('.', ',')} lei) a fost <strong>achitată online</strong> și trimisă la bucătărie.`,
+              pdf_url: data.order.pdf_url
+            });
+          } else {
+            showToast(`✓ Comanda a fost trimisă la bucătărie pentru Masa ${tableNumber}!`, 'success');
+            setTimeout(() => {
+              window.location.href = `/order-status.html?masa=${tableNumber}`;
+            }, 800);
+          }
         } else {
           showToast(`Eroare: ${data.error}`, 'error');
         }
@@ -1017,18 +1268,124 @@
       }
     }
 
-    initClientMenu();
-
-    // Actualizare live via SSE cu debounce pentru a preveni jank la navigare
-    let menuReloadTimer = null;
-    function debouncedLoadMenu() {
-      if (menuReloadTimer) clearTimeout(menuReloadTimer);
-      menuReloadTimer = setTimeout(() => loadMenu(), 300);
+    async function loadTableUnpaidSummary() {
+      try {
+        const res = await fetch(`/api/orders/table/${tableNumber}`);
+        const data = await res.json();
+        const btn = document.getElementById('footer-pay-online-btn');
+        if (!btn) return;
+        if (data.success && data.unpaid_orders && data.unpaid_orders.length > 0) {
+          currentUnpaidOrders = data.unpaid_orders;
+          currentUnpaidTotal = Number(data.total_amount || 0);
+          btn.style.display = 'inline-flex';
+          btn.textContent = `💳 Plătește Online (${currentUnpaidTotal.toFixed(2).replace('.', ',')} lei)`;
+        } else {
+          currentUnpaidOrders = [];
+          currentUnpaidTotal = 0;
+          btn.style.display = 'none';
+        }
+      } catch {}
     }
 
-    sseClient.on('stock:update', debouncedLoadMenu);
-    sseClient.on('order:new', debouncedLoadMenu);
-    sseClient.on('system:reset', debouncedLoadMenu);
+    function openOnlineBillModal() {
+      if (currentUnpaidOrders.length === 0) {
+        showToast('Nu există comenzi neachitate pentru această masă.', 'info');
+        return;
+      }
+      document.getElementById('online-bill-table-label').textContent = `Masa ${tableNumber}`;
+      const listEl = document.getElementById('online-bill-items-list');
+      listEl.innerHTML = currentUnpaidOrders.map(ord =>
+        (ord.items || []).map(it => {
+          const ex = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')})` : '';
+          return `<div style="display:flex; justify-content:space-between; padding:2px 0;">
+            <span>${it.quantity}x ${escapeHtml(it.dish_name || it.dish_id)}${ex}</span>
+            <strong>${Number(it.item_price).toFixed(2).replace('.', ',')} lei</strong>
+          </div>`;
+        }).join('')
+      ).join('');
+      document.getElementById('online-bill-total-display').textContent = `${currentUnpaidTotal.toFixed(2).replace('.', ',')} lei`;
+
+      const cardContainer = document.getElementById('bill-online-card-container');
+      cardContainer.innerHTML = buildOnlineCardFieldsHtml('bill');
+      document.getElementById('online-bill-modal').classList.add('open');
+    }
+
+    function closeOnlineBillModal() {
+      document.getElementById('online-bill-modal').classList.remove('open');
+    }
+
+    async function confirmPayTableBillOnline() {
+      const cardCheck = validateOnlineCardFields('bill');
+      if (!cardCheck.valid) {
+        showToast(cardCheck.error, 'error');
+        return;
+      }
+      try {
+        const res = await fetch('/api/payments/online', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ table_number: tableNumber })
+        });
+        const data = await res.json();
+        if (data.success) {
+          closeOnlineBillModal();
+          scheduleTableUnpaidReload();
+          showOnlinePaymentSuccessModal({
+            message: `Nota de plată pentru <strong>Masa ${tableNumber}</strong> în valoare de <strong>${Number(data.payment.total_amount).toFixed(2).replace('.', ',')} lei</strong> a fost achitată online.`,
+            pdf_url: data.pdf_url
+          });
+        } else {
+          showToast(`Eroare plată online: ${data.error}`, 'error');
+        }
+      } catch {
+        showToast('Eroare de rețea la plata online.', 'error');
+      }
+    }
+
+    function showOnlinePaymentSuccessModal({ message, pdf_url }) {
+      document.getElementById('online-success-summary').innerHTML = message;
+      const pdfLink = document.getElementById('online-success-pdf-link');
+      if (pdf_url) {
+        pdfLink.href = pdf_url;
+        pdfLink.style.display = 'inline-flex';
+      } else {
+        pdfLink.style.display = 'none';
+      }
+      document.getElementById('online-success-status-link').href = `/order-status.html?masa=${tableNumber}`;
+      document.getElementById('online-payment-success-modal').classList.add('open');
+    }
+
+    function closeOnlineSuccessModal() {
+      document.getElementById('online-payment-success-modal').classList.remove('open');
+    }
+
+    const scheduleMenuReload = debounce(loadMenu, 300);
+    const scheduleTableUnpaidReload = debounce(loadTableUnpaidSummary, 180);
+
+    initAbTest();
+    initClientMenu();
+    loadTableUnpaidSummary();
+
+    sseClient.on('stock:update', scheduleMenuReload);
+    sseClient.on('order:new', (ord) => {
+      if (!ord || ord.table_number === tableNumber) {
+        scheduleTableUnpaidReload();
+      }
+    });
+    sseClient.on('order:status', (ev) => {
+      if (!ev || ev.table_number === tableNumber || (ev.updated && ev.updated.table_number === tableNumber)) {
+        scheduleTableUnpaidReload();
+      }
+    });
+    sseClient.on('payment:done', (ev) => {
+      if (!ev || ev.table_number === tableNumber) {
+        scheduleTableUnpaidReload();
+      }
+    });
+    sseClient.on('system:reset', () => {
+      scheduleMenuReload();
+      scheduleTableUnpaidReload();
+    });
   </script>
 </body>
 </html>

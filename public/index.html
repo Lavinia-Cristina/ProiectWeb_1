@@ -8,12 +8,12 @@
   <link rel="canonical" href="https://restaurantkontiki.ro/">
   
   <!-- OpenGraph & Social Graph -->
-  <meta property="og:type" content="restaurant">
+  <meta property="og:type" content="restaurant.restaurant">
   <meta property="og:title" content="Restaurant Kon Tiki — Hub & Meniu Digital">
   <meta property="og:description" content="Meniu digital complet, comenzi rapide la masă și preparate tradiționale românești.">
   <meta property="og:url" content="https://restaurantkontiki.ro/">
   <meta property="og:locale" content="ro_RO">
-  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:card" content="summary">
 
   <!-- Schema.org JSON-LD Structured Data (GEO & Search Engine Rich Results) -->
   <script type="application/ld+json">
@@ -27,7 +27,7 @@
     "priceRange": "$$",
     "currenciesAccepted": "RON",
     "paymentAccepted": "Cash, Credit Card",
-    "acceptsReservations": "True",
+    "acceptsReservations": true,
     "telephone": "+40269123456",
     "address": {
       "@type": "PostalAddress",
@@ -200,8 +200,8 @@
     <!-- Hero Banner -->
     <div class="hero-banner">
       <div class="hero-text">
-        <h1>Sistem Integrat Restaurant Kon Tiki</h1>
-        <p>Aplicație web pentru <strong>12 mese</strong>: Meniu Digital QR, comenzi în timp real fără polling (SSE), calcul autoritar pe server, gestionare tranzacțională a stocului de ingrediente și Kitchen Display System.</p>
+        <h1>Restaurant Kon Tiki — Meniu Digital & Comenzi la Masă</h1>
+        <p>Restaurant tradițional românesc cu <strong>12 mese</strong>: Meniu Digital QR cu 100 de preparate, alergeni declarați, plată online cu cardul și actualizare live a stocului de ingrediente.</p>
       </div>
       <div class="quick-stats">
         <div class="stat-box">
@@ -209,7 +209,7 @@
           <div class="stat-lbl">Mese Sală</div>
         </div>
         <div class="stat-box">
-          <div class="stat-val" id="stat-dishes">3</div>
+          <div class="stat-val" id="stat-dishes">100</div>
           <div class="stat-lbl">Preparate</div>
         </div>
         <div class="stat-box">
@@ -229,7 +229,7 @@
           <span class="module-badge">DS-kt-client-menu</span>
         </div>
         <h2 class="module-title">Meniu Digital Mobil</h2>
-        <p class="module-desc">Accesibil clienților prin codul QR de pe masă. Afișează preparatele, alergenii și disponibilitatea calculată în timp real pe baza stocului de ingrediente.</p>
+        <p class="module-desc">Accesibil clienților din meniu sau prin codul QR de pe masă. Afișează preparatele, alergenii, disponibilitatea live și permite comanda + plata online cu cardul.</p>
         <div class="module-link-action">
           <span>Deschide Meniu (Masa 1)</span>
           <span aria-hidden="true">→</span>
@@ -284,10 +284,10 @@
           <div class="module-icon">💳</div>
           <span class="module-badge">DS-kt-cashier</span>
         </div>
-        <h2 class="module-title">Ecran Casă / Încasare & Bon Fiscal</h2>
-        <p class="module-desc">Consum cumulativ per masă calculat autoritar pe server. Înregistrează plata cu Card prin POS fizic sau Numerar și generează bonul fiscal în format PDF.</p>
+        <h2 class="module-title">Ecran Casă / Încasare & Notă de Plată</h2>
+        <p class="module-desc">Consum cumulativ neachitat per masă calculat autoritar pe server. Înregistrează plata cu Card prin POS fizic sau Numerar și printează/emite Nota de Plată PDF.</p>
         <div class="module-link-action">
-          <span>Deschide Casă de Marcat</span>
+          <span>Deschide Casă & Notă de Plată</span>
           <span aria-hidden="true">→</span>
         </div>
       </a>
@@ -306,16 +306,16 @@
         </div>
       </a>
 
-      <!-- 7. Administrare Stocuri & Rețete -->
+      <!-- 7. Administrare Comenzi, Stocuri & Rețete -->
       <a href="/admin.html" class="module-card">
         <div class="module-header">
           <div class="module-icon">📦</div>
           <span class="module-badge">DS-kt-admin</span>
         </div>
-        <h2 class="module-title">Administrare Stocuri & Rețete</h2>
-        <p class="module-desc">Gestionarea ingredientelor (cupe, porții, coșulețe), praguri de alertă stoc redus, aprovizionare rapidă și monitorizarea compoziției rețetelor.</p>
+        <h2 class="module-title">Administrare Comenzi, Stocuri & Rețete</h2>
+        <p class="module-desc">Lista completă de comenzi și note de plată, gestionarea ingredientelor (cupe, porții, coșulețe), praguri de alertă stoc redus și aprovizionare rapidă.</p>
         <div class="module-link-action">
-          <span>Deschide Inventar & Admin</span>
+          <span>Deschide Admin & Listă Comenzi</span>
           <span aria-hidden="true">→</span>
         </div>
       </a>
@@ -349,7 +349,7 @@
       🕒 Program: Luni – Duminică 10:00 – 23:00
     </div>
     <div style="font-size: 12px; color: var(--color-text-muted);">
-      Meniu complet digital cu 93 de preparate tradiționale, gramaje oficiale și lista completă a celor 15 grupe de alergeni conform Directivei CE 2000-13 și H.G. 751/2008.
+      Meniu complet digital cu 100 de preparate tradiționale, gramaje oficiale și lista completă a celor 15 grupe de alergeni conform Directivei CE 2000-13 și H.G. 751/2008.
     </div>
   </footer>
 
@@ -357,32 +357,23 @@
   <script>
     async function loadStats() {
       try {
-        const resTables = await fetch('/api/tables');
-        const dataTables = await resTables.json();
-        if (dataTables.success) {
-          document.getElementById('stat-tables').textContent = dataTables.tables.length;
-        }
-
-        const resOrders = await fetch('/api/orders?activeOnly=true');
-        const dataOrders = await resOrders.json();
-        if (dataOrders.success) {
-          document.getElementById('stat-active-orders').textContent = dataOrders.orders.length;
-        }
-
-        const resMenu = await fetch('/api/menu');
-        const dataMenu = await resMenu.json();
-        if (dataMenu.success) {
-          document.getElementById('stat-dishes').textContent = dataMenu.menu.length;
+        const res = await fetch('/api/stats');
+        const data = await res.json();
+        if (data.success) {
+          document.getElementById('stat-tables').textContent = data.tables_count;
+          document.getElementById('stat-dishes').textContent = data.dishes_count;
+          document.getElementById('stat-active-orders').textContent = data.active_orders_count;
         }
       } catch (err) {
         console.error('Eroare încărcare statistici:', err);
       }
     }
 
+    const scheduleStatsReload = debounce(loadStats, 200);
     loadStats();
-    sseClient.on('order:new', () => loadStats());
-    sseClient.on('order:status', () => loadStats());
-    sseClient.on('payment:done', () => loadStats());
+    sseClient.on('order:new', scheduleStatsReload);
+    sseClient.on('order:status', scheduleStatsReload);
+    sseClient.on('payment:done', scheduleStatsReload);
   </script>
 </body>
 </html>

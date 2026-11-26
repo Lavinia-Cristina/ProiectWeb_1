@@ -14,6 +14,38 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+// Utilitar debounce pentru a grupa actualizările SSE în rafale
+function debounce(fn, delayMs = 180) {
+  let timer = null;
+  return function (...args) {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      fn.apply(this, args);
+    }, delayMs);
+  };
+}
+
+// Helper pentru cereri din ecranele de personal/admin (atașează x-staff-token dacă este salvat)
+async function staffFetch(url, options = {}) {
+  const headers = Object.assign({}, options.headers || {});
+  const savedToken = localStorage.getItem('kt_staff_token');
+  if (savedToken) {
+    headers['x-staff-token'] = savedToken;
+  }
+  let res = await fetch(url, Object.assign({}, options, { headers }));
+  if (res.status === 403) {
+    const entered = window.prompt('Introduceți token-ul de acces pentru personal (STAFF_ACCESS_TOKEN):');
+    if (entered && entered.trim()) {
+      const cleanToken = entered.trim();
+      localStorage.setItem('kt_staff_token', cleanToken);
+      headers['x-staff-token'] = cleanToken;
+      res = await fetch(url, Object.assign({}, options, { headers }));
+    }
+  }
+  return res;
+}
+
 // 1. Gestiune Temă
 (function initTheme() {
   const saved = localStorage.getItem('kt-theme') || 'light';
@@ -56,7 +88,7 @@ class KonTikiSSE {
     };
 
     // Înregistrare evenimente uzuale
-    const eventTypes = ['connected', 'order:new', 'order:status', 'table:status', 'stock:update', 'payment:done', 'system:reset'];
+    const eventTypes = ['connected', 'order:new', 'order:status', 'table:status', 'stock:update', 'payment:done', 'system:reset', 'client:table_selected', 'ab:event'];
     for (const type of eventTypes) {
       this.eventSource.addEventListener(type, (e) => {
         try {
@@ -125,4 +157,64 @@ function showToast(message, type = 'info') {
     toast.style.transition = 'opacity 300ms ease';
     setTimeout(() => toast.remove(), 300);
   }, 4000);
+}
+
+// 4. Utilitar comun pentru formularul simulat de Plată Online cu Cardul (D-008)
+function formatCardNumberInput(input) {
+  const digits = input.value.replace(/\D/g, '').slice(0, 16);
+  input.value = digits.replace(/(.{4})/g, '$1 ').trim();
+}
+
+function formatCardExpiryInput(input) {
+  const digits = input.value.replace(/\D/g, '').slice(0, 4);
+  input.value = digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits;
+}
+
+function validateOnlineCardFields(prefix) {
+  const holder = (document.getElementById(`${prefix}-card-holder`)?.value || '').trim();
+  const number = (document.getElementById(`${prefix}-card-number`)?.value || '').replace(/\s+/g, '');
+  const expiry = (document.getElementById(`${prefix}-card-expiry`)?.value || '').trim();
+  const cvv = (document.getElementById(`${prefix}-card-cvv`)?.value || '').trim();
+
+  if (holder.length < 3) {
+    return { valid: false, error: 'Introduceți numele titularului de card (minim 3 caractere).' };
+  }
+  if (!/^\d{16}$/.test(number)) {
+    return { valid: false, error: 'Numărul cardului trebuie să conțină exact 16 cifre.' };
+  }
+  if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(expiry)) {
+    return { valid: false, error: 'Data expirării trebuie să fie în formatul LL/AA (ex. 08/28).' };
+  }
+  if (!/^\d{3,4}$/.test(cvv)) {
+    return { valid: false, error: 'Codul CVV trebuie să conțină 3 sau 4 cifre.' };
+  }
+  return { valid: true };
+}
+
+function buildOnlineCardFieldsHtml(prefix) {
+  return `
+    <div style="display:flex; flex-direction:column; gap:8px; background:var(--color-surface-subtle); border:1px solid var(--color-border); border-radius:var(--radius-md); padding:10px 12px; text-align:left;">
+      <div style="font-size:11px; color:var(--color-text-muted); font-weight:600;">
+        💳 Plată online securizată (simulare card — fără stocare date bancare)
+      </div>
+      <div>
+        <label for="${prefix}-card-holder" style="display:block; font-size:11px; font-weight:700; margin-bottom:2px;">Titular card</label>
+        <input type="text" id="${prefix}-card-holder" placeholder="Ex. POPESCU ION" autocomplete="cc-name" style="width:100%; padding:7px 9px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:13px;">
+      </div>
+      <div>
+        <label for="${prefix}-card-number" style="display:block; font-size:11px; font-weight:700; margin-bottom:2px;">Număr card</label>
+        <input type="text" id="${prefix}-card-number" inputmode="numeric" maxlength="19" placeholder="4111 2222 3333 4444" oninput="formatCardNumberInput(this)" style="width:100%; padding:7px 9px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:13px;">
+      </div>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+        <div>
+          <label for="${prefix}-card-expiry" style="display:block; font-size:11px; font-weight:700; margin-bottom:2px;">Expirare (LL/AA)</label>
+          <input type="text" id="${prefix}-card-expiry" inputmode="numeric" maxlength="5" placeholder="08/28" oninput="formatCardExpiryInput(this)" style="width:100%; padding:7px 9px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:13px;">
+        </div>
+        <div>
+          <label for="${prefix}-card-cvv" style="display:block; font-size:11px; font-weight:700; margin-bottom:2px;">CVV</label>
+          <input type="password" id="${prefix}-card-cvv" inputmode="numeric" maxlength="4" placeholder="123" style="width:100%; padding:7px 9px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:13px;">
+        </div>
+      </div>
+    </div>
+  `;
 }

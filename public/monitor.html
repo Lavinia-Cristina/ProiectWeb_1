@@ -124,23 +124,26 @@
 <body>
 
   <!-- Top Bar -->
-  <nav class="top-navbar" style="max-width: 1300px; border-radius: var(--radius-md); margin-bottom: 12px;">
-    <div style="display:flex; align-items:center; gap:var(--space-md);">
-      <a href="/" class="brand-title">🍲 Restaurant Kon Tiki</a>
-      <span class="badge badge-info">Monitor Central Sală</span>
-    </div>
-    <div class="nav-links">
-      <span id="sse-status-badge" class="badge badge-success">● Live</span>
-      <a href="/kds.html" class="nav-link">Bucătărie</a>
-      <a href="/waiter.html" class="nav-link">Ospătar</a>
-      <a href="/cashier.html" class="nav-link">Casă</a>
-      <button class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Comută tema">
-        <span id="theme-toggle-label">☀️ Temă</span>
-      </button>
-    </div>
-  </nav>
+  <header style="width:100%; max-width:1300px;">
+    <nav class="top-navbar" aria-label="Navigare principală" style="max-width: 1300px; border-radius: var(--radius-md); margin-bottom: 12px;">
+      <div style="display:flex; align-items:center; gap:var(--space-md);">
+        <a href="/" class="brand-title">🍲 Restaurant Kon Tiki</a>
+        <span class="badge badge-info">Monitor Central Sală</span>
+      </div>
+      <div class="nav-links">
+        <span id="sse-status-badge" class="badge badge-success">● Live</span>
+        <a href="/kds.html" class="nav-link">Bucătărie</a>
+        <a href="/waiter.html" class="nav-link">Ospătar</a>
+        <a href="/cashier.html" class="nav-link">Casă</a>
+        <button class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Comută tema">
+          <span id="theme-toggle-label">☀️ Temă</span>
+        </button>
+      </div>
+    </nav>
+  </header>
 
-  <div class="monitor-viewport">
+  <main class="monitor-viewport">
+    <h1 style="font-family:var(--font-heading); font-size:20px; color:var(--color-primary); margin:0;">Monitor Central Sală (Mese 1–12)</h1>
 
     <!-- Ticker Comenzi Gata de Preluare -->
     <div class="ready-ticker-bar" id="ready-ticker">
@@ -156,21 +159,18 @@
       <!-- Generat dinamic -->
     </div>
 
-  </div>
+  </main>
 
   <script src="/js/app.js"></script>
   <script>
     async function loadMonitorData() {
       try {
-        const [resTables, resOrders] = await Promise.all([
-          fetch('/api/tables'),
-          fetch('/api/orders?activeOnly=true')
-        ]);
+        const resTables = await staffFetch('/api/tables?staff=1');
         const dataTables = await resTables.json();
-        const dataOrders = await resOrders.json();
 
-        if (dataTables.success && dataOrders.success) {
-          renderMonitor(dataTables.tables, dataOrders.orders);
+        if (dataTables.success) {
+          const activeOrders = dataTables.tables.flatMap(t => t.active_orders || []);
+          renderMonitor(dataTables.tables, activeOrders);
         }
       } catch (err) {
         console.error('Eroare monitor:', err);
@@ -199,7 +199,7 @@
           const chip = document.createElement('div');
           chip.className = 'ready-chip';
           chip.innerHTML = `
-            <span>🍽️ <strong>Masa ${ord.table_number}</strong> (#${ord.id.slice(-4)})</span>
+            <span>🍽️ <strong>Masa ${Number(ord.table_number)}</strong> (#${escapeHtml(ord.id.slice(-4))})</span>
           `;
           tickerContainer.appendChild(chip);
         }
@@ -212,8 +212,8 @@
         tickerTitle.textContent = `ÎN PREPARARE LA BUCĂTĂRIE (${inPrepOrders.length}):`;
         tickerTitle.style.color = 'var(--color-warning)';
 
-        const activeTableNames = [...new Set(inPrepOrders.map(o => `Masa ${o.table_number}`))].join(', ');
-        tickerContainer.innerHTML = `<span style="font-size:13px; color:var(--color-text);">Preparatele sunt în curs de pregătire la bucătărie (${activeTableNames}). Niciun preparat nu este încă gata de preluare.</span>`;
+        const activeTableNames = [...new Set(inPrepOrders.map(o => `Masa ${Number(o.table_number)}`))].join(', ');
+        tickerContainer.innerHTML = `<span style="font-size:13px; color:var(--color-text);">Preparatele sunt în curs de pregătire la bucătărie (${escapeHtml(activeTableNames)}). Niciun preparat nu este încă gata de preluare.</span>`;
       } else {
         tickerBar.style.borderColor = 'var(--color-border)';
         tickerBar.style.boxShadow = 'none';
@@ -254,14 +254,14 @@
           ordersContent = '<div style="font-size:12px; color:var(--color-text-muted);">Fără consumație activă</div>';
         } else {
           ordersContent = tableOrders.map(o => `
-            <div>• #${o.id.slice(-4)}: <strong style="color:${o.status === 'gata' ? 'var(--color-success)' : 'var(--color-text)'}">${o.status}</strong> (${Number(o.total_price).toFixed(2)} lei)</div>
+            <div>• #${escapeHtml(o.id.slice(-4))}: <strong style="color:${o.status === 'gata' ? 'var(--color-success)' : 'var(--color-text)'}">${escapeHtml(o.status)}</strong> (${Number(o.total_price).toFixed(2)} lei)</div>
           `).join('');
         }
 
         card.innerHTML = `
           <div>
             <div class="table-card-top">
-              <div class="table-card-num">Masa ${t.table_number}</div>
+              <div class="table-card-num">Masa ${Number(t.table_number)}</div>
               <div>${statusBadge}</div>
             </div>
             <div class="orders-mini-list">
@@ -270,20 +270,22 @@
           </div>
           <div style="font-size:11px; color:var(--color-text-muted); margin-top:8px; border-top:1px solid var(--color-border); padding-top:4px; display:flex; justify-content:space-between;">
             <span>${tableOrders.length} comenzi active</span>
-            <a href="/client-menu.html?masa=${t.table_number}" style="color:var(--color-primary); text-decoration:none;">QR Meniu →</a>
+            <a href="/client-menu.html?masa=${Number(t.table_number)}" style="color:var(--color-primary); text-decoration:none;">QR Meniu →</a>
           </div>
         `;
         matrix.appendChild(card);
       }
     }
 
+    const scheduleMonitorReload = debounce(loadMonitorData, 180);
     loadMonitorData();
 
-    // Actualizări instant via SSE (D-002)
-    sseClient.on('order:new', () => loadMonitorData());
-    sseClient.on('order:status', () => loadMonitorData());
-    sseClient.on('table:status', () => loadMonitorData());
-    sseClient.on('payment:done', () => loadMonitorData());
+    // Actualizări instant via SSE (D-002, cu debounce pentru rafale multi-eveniment)
+    sseClient.on('order:new', scheduleMonitorReload);
+    sseClient.on('order:status', scheduleMonitorReload);
+    sseClient.on('table:status', scheduleMonitorReload);
+    sseClient.on('payment:done', scheduleMonitorReload);
+    sseClient.on('system:reset', scheduleMonitorReload);
   </script>
 </body>
 </html>

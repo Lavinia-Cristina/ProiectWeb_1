@@ -6,8 +6,8 @@
  * - D-001: Node.js și Express pentru backend
  * - D-002: SSE pentru actualizări în timp real fără polling
  * - D-004: Calcul autoritar al prețurilor pe server și protecție anti-fraudă
- * - D-005: Generare server-side QR codes și bonuri fiscale PDF
- * - D-006: Consum cumulativ pe masă și bon fiscal unic la încasare
+ * - D-005 (înlocuit de D-007): Generare server-side QR codes și Note de Plată PDF
+ * - D-006 (înlocuit de D-008): Consum cumulativ pe masă cu plată la casier sau online din meniu/QR și Notă de Plată PDF
  * - PATTERN-001: Rutare directă fără formulare blocante de autentificare
  * - PATTERN-002 & PATTERN-003: Alerte KDS în 2 trepte și prioritizare comenzi
  */
@@ -15,6 +15,7 @@
 const express = require('express');
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 
 const RestaurantDB = require('./db/database');
 const seedDatabase = require('./db/seed');
@@ -32,10 +33,205 @@ const DB_PATH = process.env.DB_PATH || path.join(__dirname, '../data/restaurant.
 const db = new RestaurantDB(DB_PATH);
 
 // Helper autoritar pentru determinarea domeniului de bază (protecție împotriva Host Header Injection)
+function isLocalOrAllowedHost(rawHost) {
+  if (!/^[a-zA-Z0-9.:\[\]-]+$/.test(rawHost)) return false;
+  if (process.env.ALLOWED_HOSTS) {
+    const allowed = process.env.ALLOWED_HOSTS.split(',').map(h => h.trim()).filter(Boolean);
+    return allowed.includes(rawHost);
+  }
+  const hostOnly = rawHost.replace(/:\d{1,5}$/, '').toLowerCase();
+  return (
+    hostOnly === 'localhost' ||
+    hostOnly === '127.0.0.1' ||
+    hostOnly === '[::1]' ||
+    /^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostOnly) ||
+    /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostOnly) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(hostOnly)
+  );
+}
+
 function getBaseUrl(req) {
   if (process.env.BASE_URL) return process.env.BASE_URL;
-  const host = req.get('host') || `localhost:${PORT}`;
-  return `${req.protocol}://${host}`;
+  const rawHost = (req.get('host') || '').trim();
+  if (!rawHost || !isLocalOrAllowedHost(rawHost)) {
+    return `http://localhost:${PORT}`;
+  }
+  const proto = req.protocol === 'https' ? 'https' : 'http';
+  return `${proto}://${rawHost}`;
+}
+
+function setQrCacheHeader(res) {
+  res.setHeader('Cache-Control', process.env.BASE_URL ? 'public, max-age=3600' : 'private, no-store');
+}
+
+// Guard opțional pentru rutele de personal/admin când aplicația este expusă în rețea (păstrează PATTERN-001 în demo local)
+function hasValidStaffToken(req) {
+  const configuredToken = process.env.STAFF_ACCESS_TOKEN;
+  if (!configuredToken) return true;
+  const supplied = req.get('x-staff-token') || '';
+  const a = crypto.createHash('sha256').update(String(supplied)).digest();
+  const b = crypto.createHash('sha256').update(String(configuredToken)).digest();
+  return Boolean(supplied) && crypto.timingSafeEqual(a, b);
+}
+
+function requireStaffAccess(req, res, next) {
+  if (!hasValidStaffToken(req) && !verifyAdminSessionCookie(req)) {
+    return res.status(403).json({ success: false, error: 'Acces restricționat personalului autorizat.' });
+  }
+  return next();
+}
+
+const ADMIN_SESSION_COOKIE = 'kt_admin_session';
+const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+function parseCookies(req) {
+  const header = req.headers.cookie || '';
+  const cookies = {};
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    try {
+      cookies[key] = decodeURIComponent(val);
+    } catch {
+      cookies[key] = val;
+    }
+  }
+  return cookies;
+}
+
+function signAdminSession(username) {
+  const secret = db.getOrCreateSessionSecret();
+  const payload = Buffer.from(JSON.stringify({
+    u: username,
+    exp: Date.now() + ADMIN_SESSION_TTL_MS
+  }), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyAdminSessionCookie(req) {
+  const token = parseCookies(req)[ADMIN_SESSION_COOKIE];
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  if (!payload || !sig) return null;
+
+  const secret = db.getOrCreateSessionSecret();
+  const expectedSig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!decoded || !decoded.u || typeof decoded.exp !== 'number' || decoded.exp < Date.now()) {
+      return null;
+    }
+    return { username: decoded.u, exp: decoded.exp };
+  } catch {
+    return null;
+  }
+}
+
+function setAdminSessionCookie(res, token) {
+  res.setHeader(
+    'Set-Cookie',
+    `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(ADMIN_SESSION_TTL_MS / 1000)}`
+  );
+}
+
+function clearAdminSessionCookie(res) {
+  res.setHeader(
+    'Set-Cookie',
+    `${ADMIN_SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`
+  );
+}
+
+function requireAdminSession(req, res, next) {
+  const session = verifyAdminSessionCookie(req);
+  if (session) {
+    req.adminUser = session.username;
+    return next();
+  }
+  if (process.env.STAFF_ACCESS_TOKEN && hasValidStaffToken(req)) {
+    req.adminUser = 'staff-token';
+    return next();
+  }
+  return res.status(401).json({ success: false, error: 'Autentificare administrator necesară.' });
+}
+
+function escapeCsvCell(value) {
+  let str = String(value ?? '').replace(/\r?\n/g, ' ');
+  if (/^[=+\-@\t]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
+function buildHistoryCsv(exportData) {
+  const header = ['Tip', 'ID', 'Data_Ora', 'Masa', 'Stare', 'Metoda_Plata', 'Status_Plata', 'Total_LEI', 'Detalii'];
+  const lines = [header.map(escapeCsvCell).join(',')];
+
+  for (const ord of exportData.orders || []) {
+    const itemsSummary = (ord.items || []).map(it => {
+      const ex = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => e.name).join(', ')})` : '';
+      return `${it.quantity}x ${it.dish_name || it.dish_id}${ex}`;
+    }).join(' | ');
+
+    lines.push([
+      'Comandă',
+      ord.id,
+      new Date(ord.placed_at).toISOString(),
+      ord.table_number,
+      ord.status,
+      ord.payment_method || '',
+      ord.payment_status || '',
+      Number(ord.total_price || 0).toFixed(2),
+      itemsSummary
+    ].map(escapeCsvCell).join(','));
+  }
+
+  for (const pay of exportData.payments || []) {
+    lines.push([
+      'Plată',
+      pay.id,
+      new Date(pay.paid_at).toISOString(),
+      pay.table_number,
+      'încasată',
+      pay.payment_method,
+      'achitată',
+      Number(pay.total_amount || 0).toFixed(2),
+      `Comenzi: ${(pay.order_ids || []).join(';')}`
+    ].map(escapeCsvCell).join(','));
+  }
+
+  for (const v of (exportData.ab_testing && exportData.ab_testing.variants) || []) {
+    lines.push([
+      'Test_AB',
+      `${exportData.ab_testing.experiment}_${v.variant}`,
+      exportData.exported_at,
+      '',
+      `Câștigător: ${exportData.ab_testing.winner}`,
+      '',
+      '',
+      '',
+      `Afișări=${v.views}; Conversii=${v.conversions}; Rată=${v.conversion_rate}%`
+    ].map(escapeCsvCell).join(','));
+  }
+
+  return `\uFEFF${lines.join('\r\n')}`;
+}
+
+function escapeHtmlServer(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 // Compresie HTTP pentru răspunsuri rapide pe mobil / Wi-Fi
@@ -50,20 +246,106 @@ const publicDir = path.join(__dirname, '../public');
 if (!fs.existsSync(publicDir)) {
   fs.mkdirSync(publicDir, { recursive: true });
 }
+
+let cachedClientMenuHtml = null;
+function renderServerSideMenuPage(req, res) {
+  try {
+    if (!cachedClientMenuHtml) {
+      cachedClientMenuHtml = fs.readFileSync(path.join(publicDir, 'client-menu.html'), 'utf8');
+    }
+    const menu = db.getMenuWithAvailability();
+    const allergensMap = new Map(AllergenService.getAllergensList().map(a => [a.id, a]));
+
+    const byCategory = new Map();
+    for (const dish of menu) {
+      if (!byCategory.has(dish.category)) byCategory.set(dish.category, []);
+      byCategory.get(dish.category).push(dish);
+    }
+
+    const menuJsonLd = {
+      '@context': 'https://schema.org',
+      '@type': 'Menu',
+      name: 'Meniu Oficial Restaurant Kon Tiki',
+      description: `Meniu complet cu ${menu.length} preparate, gramaje, prețuri în lei și lista celor 15 grupe de alergeni.`,
+      inLanguage: 'ro',
+      mainEntityOfPage: 'https://restaurantkontiki.ro/client-menu.html',
+      hasMenuSection: Array.from(byCategory.entries()).map(([catName, dishes]) => ({
+        '@type': 'MenuSection',
+        name: catName,
+        hasMenuItem: dishes.map(d => {
+          const allergenNames = (d.allergens || []).map(id => {
+            const info = allergensMap.get(id);
+            return info ? `${id}. ${info.shortName}` : String(id);
+          }).join(', ');
+          return {
+            '@type': 'MenuItem',
+            name: d.name,
+            description: [d.weight ? `Gramaj: ${d.weight}` : '', allergenNames ? `Alergeni: ${allergenNames}` : 'Fără alergeni majori declarați'].filter(Boolean).join(' · '),
+            offers: {
+              '@type': 'Offer',
+              price: Number(d.price).toFixed(2),
+              priceCurrency: 'RON',
+              availability: d.is_available ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock'
+            }
+          };
+        })
+      }))
+    };
+
+    const ssrSections = Array.from(byCategory.entries()).map(([catName, dishes]) => {
+      const itemsHtml = dishes.map(d => {
+        const allergenLabels = (d.allergens || []).map(id => {
+          const info = allergensMap.get(id);
+          return info ? `${id}. ${info.shortName}` : String(id);
+        }).join(', ');
+        return `<article class="dish-card ${d.is_available ? 'available' : 'unavailable'}">
+          <div class="dish-header">
+            <div class="dish-title-group">
+              <h3 class="dish-name">${escapeHtmlServer(d.name)}</h3>
+              ${d.weight ? `<div class="dish-weight-badge">⚖️ ${escapeHtmlServer(d.weight)}</div>` : ''}
+            </div>
+            <div class="dish-price-box"><div class="dish-price">${Number(d.price).toFixed(2).replace('.', ',')} lei</div></div>
+          </div>
+          <div class="dish-allergens-row"><span style="font-size:11px; color:var(--color-text-muted);">${allergenLabels ? `Alergeni: ${escapeHtmlServer(allergenLabels)}` : '✓ Fără alergeni majori declarați'}</span></div>
+          <div class="dish-footer-row"><span class="stock-tag ${d.is_available ? '' : 'out'}">${d.is_available ? '✓ Disponibil' : '✕ Indisponibil momentan'}</span></div>
+        </article>`;
+      }).join('');
+      return `<h2 class="category-section-title">${escapeHtmlServer(catName)} (${dishes.length})</h2>${itemsHtml}`;
+    }).join('');
+
+    const jsonLdTag = `<script type="application/ld+json">\n  ${JSON.stringify(menuJsonLd).replace(/</g, '\\u003c')}\n  </script>`;
+    const mainTag = `<main class="menu-content" id="dishes-container">${ssrSections}</main>`;
+    const html = cachedClientMenuHtml
+      .replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, () => jsonLdTag)
+      .replace(/<main class="menu-content" id="dishes-container">[\s\S]*?<\/main>/, () => mainTag);
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(html);
+  } catch (err) {
+    res.sendFile(path.join(publicDir, 'client-menu.html'));
+  }
+}
+
+app.get('/menu', renderServerSideMenuPage);
+app.get('/client-menu.html', renderServerSideMenuPage);
+
 app.use(express.static(publicDir, { maxAge: '1h' }));
 
-// Servire fișiere bonuri PDF generate
+// Servire fișiere Note de Plată PDF generate (blocate de la indexare)
 const receiptsDir = path.join(__dirname, '../data/receipts');
 if (!fs.existsSync(receiptsDir)) {
   fs.mkdirSync(receiptsDir, { recursive: true });
 }
-app.use('/receipts', express.static(receiptsDir, { maxAge: '1d' }));
+app.use('/receipts', (req, res, next) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+}, express.static(receiptsDir, { maxAge: '1d' }));
 
 // ==========================================
 // 1. RUTE SSE (SERVER-SENT EVENTS - D-002)
 // ==========================================
 app.get('/api/events', (req, res) => {
-  sseHub.handleConnection(req, res);
+  sseHub.handleConnection(req, res, { isStaff: hasValidStaffToken(req) });
 });
 
 // ==========================================
@@ -76,25 +358,48 @@ app.get('/api/client-table', (req, res) => {
 });
 
 app.post('/api/client-table', (req, res) => {
-  const tableNum = Number(req.body.table_number);
-  if (!Number.isInteger(tableNum) || tableNum < 1 || tableNum > 12) {
-    return res.status(400).json({ success: false, error: 'Număr masă invalid: trebuie să fie între 1 și 12.' });
+  try {
+    const tableNum = Number((req.body || {}).table_number);
+    if (!Number.isInteger(tableNum) || tableNum < 1 || tableNum > 12) {
+      return res.status(400).json({ success: false, error: 'Număr masă invalid: trebuie să fie între 1 și 12.' });
+    }
+    activeClientTable = tableNum;
+    sseHub.broadcast('client:table_selected', { table_number: activeClientTable });
+    res.json({ success: true, table_number: activeClientTable });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
   }
-  activeClientTable = tableNum;
-  sseHub.broadcast('client:table_selected', { table_number: activeClientTable });
-  res.json({ success: true, table_number: activeClientTable });
+});
+
+app.get('/api/stats', (req, res) => {
+  try {
+    res.json({ success: true, ...db.getPublicStats() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 app.get('/api/tables', (req, res) => {
   try {
     const tables = db.getTables();
+    if (!hasValidStaffToken(req)) {
+      if (req.query.staff === '1') {
+        return res.status(403).json({ success: false, error: 'Acces restricționat personalului autorizat.' });
+      }
+      const sanitized = tables.map(({ table_number, status, qr_code_url }) => ({
+        table_number,
+        status,
+        qr_code_url
+      }));
+      return res.json({ success: true, tables: sanitized });
+    }
     res.json({ success: true, tables });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.post('/api/tables/:table_number/status', (req, res) => {
+app.post('/api/tables/:table_number/status', requireStaffAccess, (req, res) => {
   try {
     const tableNumber = Number(req.params.table_number);
     if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 12) {
@@ -105,6 +410,9 @@ app.post('/api/tables/:table_number/status', (req, res) => {
 
     // Notificare în timp real către toate ecranele
     sseHub.broadcast('table:status', { table_number: tableNumber, status });
+    if (status === 'liberă') {
+      sseHub.broadcast('order:status', { table_number: tableNumber, status: 'achitată' });
+    }
 
     res.json({ success: true, table: updated });
   } catch (err) {
@@ -145,23 +453,72 @@ app.get('/api/allergens', (req, res) => {
 });
 
 // ==========================================
-// 4. RUTE COMENZI (D-004, PATTERN-002)
+// 4. RUTE COMENZI (D-004, PATTERN-002, D-008)
 // ==========================================
-app.get('/api/orders', (req, res) => {
+app.get('/api/orders', requireStaffAccess, (req, res) => {
   try {
-    const { status, table_number, activeOnly } = req.query;
+    const { status, table_number, activeOnly, unpaidOnly, payment_status, payment_method, sort, limit, offset, includeCounts } = req.query;
+    const stringParams = { status, table_number, activeOnly, unpaidOnly, payment_status, payment_method, sort, limit, offset, includeCounts };
+    for (const [key, val] of Object.entries(stringParams)) {
+      if (val !== undefined && typeof val !== 'string') {
+        return res.status(400).json({ success: false, error: `Parametrul '${key}' are tip invalid.` });
+      }
+    }
+
+    let parsedTable;
+    if (table_number !== undefined && table_number !== '') {
+      parsedTable = Number(table_number);
+      if (!Number.isInteger(parsedTable) || parsedTable < 1 || parsedTable > 12) {
+        return res.status(400).json({ success: false, error: 'Număr masă invalid: trebuie să fie între 1 și 12.' });
+      }
+    }
+
+    if (sort !== undefined && sort !== '' && sort !== 'asc' && sort !== 'desc') {
+      return res.status(400).json({ success: false, error: "Parametrul 'sort' trebuie să fie 'asc' sau 'desc'." });
+    }
+
+    const isActiveOnly = activeOnly === 'true' || activeOnly === '1';
+    let parsedLimit;
+    if (limit !== undefined && limit !== '') {
+      parsedLimit = Number(limit);
+      if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 200) {
+        return res.status(400).json({ success: false, error: "Parametrul 'limit' trebuie să fie un întreg între 1 și 200." });
+      }
+    } else {
+      parsedLimit = isActiveOnly ? 200 : 100;
+    }
+
+    let parsedOffset = 0;
+    if (offset !== undefined && offset !== '') {
+      parsedOffset = Number(offset);
+      if (!Number.isInteger(parsedOffset) || parsedOffset < 0) {
+        return res.status(400).json({ success: false, error: "Parametrul 'offset' trebuie să fie un întreg >= 0." });
+      }
+    }
+
     const orders = db.getOrders({
-      status,
-      table_number: table_number ? Number(table_number) : undefined,
-      activeOnly: activeOnly === 'true' || activeOnly === '1'
+      status: status && status !== 'all' ? status : undefined,
+      table_number: parsedTable,
+      activeOnly: isActiveOnly,
+      unpaidOnly: unpaidOnly === 'true' || unpaidOnly === '1',
+      payment_status: payment_status && payment_status !== 'all' ? payment_status : undefined,
+      payment_method: payment_method && payment_method !== 'all' ? payment_method : undefined,
+      sort,
+      limit: parsedLimit,
+      offset: parsedOffset
     });
-    res.json({ success: true, orders });
+
+    const payload = { success: true, orders };
+    if (includeCounts === 'true' || includeCounts === '1') {
+      payload.counts = db.getOrderCounts();
+    }
+    res.json(payload);
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.get('/api/orders/:id', (req, res) => {
+app.get('/api/orders/:id', requireStaffAccess, (req, res) => {
   try {
     const order = db.getOrderById(req.params.id);
     if (!order) {
@@ -176,18 +533,34 @@ app.get('/api/orders/:id', (req, res) => {
 app.get('/api/orders/table/:table_number', (req, res) => {
   try {
     const tableNumber = Number(req.params.table_number);
+    if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 12) {
+      return res.status(400).json({ success: false, error: 'Număr masă invalid: trebuie să fie între 1 și 12.' });
+    }
     const orders = db.getTableActiveOrders(tableNumber);
-    const totalAmount = orders.reduce((sum, ord) => sum + ord.total_price, 0);
-    res.json({ success: true, table_number: tableNumber, orders, total_amount: totalAmount });
+    const unpaidOrders = orders.filter(ord => ord.payment_status !== 'achitată');
+    const unpaidAmount = unpaidOrders.reduce((sum, ord) => sum + ord.total_price, 0);
+    const totalTableAmount = orders.reduce((sum, ord) => sum + ord.total_price, 0);
+    res.json({
+      success: true,
+      table_number: tableNumber,
+      orders,
+      unpaid_orders: unpaidOrders,
+      total_amount: unpaidAmount,
+      total_table_amount: totalTableAmount,
+      paid_online_amount: totalTableAmount - unpaidAmount
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.post('/api/orders', (req, res) => {
+app.post('/api/orders', async (req, res) => {
   try {
-    const { table_number, items, client_supplied_price } = req.body;
+    const { table_number, items, client_supplied_price, pay_online } = req.body;
 
+    if (pay_online !== undefined && typeof pay_online !== 'boolean') {
+      return res.status(400).json({ success: false, error: "Parametrul 'pay_online' trebuie să fie boolean (true sau false)." });
+    }
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, error: 'Comanda trebuie să conțină cel puțin un preparat.' });
     }
@@ -204,17 +577,52 @@ app.post('/api/orders', (req, res) => {
     const order = db.placeOrderAtomic({
       table_number: Number(table_number),
       items,
-      client_supplied_price
+      client_supplied_price,
+      pay_online: pay_online === true
     });
+
+    let pdfWarning = null;
+    if (order.payment_status === 'achitată' && order.payment_id) {
+      try {
+        const { fileName } = await PDFService.generateBillPDF(
+          {
+            payment_id: order.payment_id,
+            table_number: order.table_number,
+            payment_method: 'Online',
+            total_amount: order.total_price,
+            paid_at: order.paid_at
+          },
+          [order]
+        );
+        db.setPaymentPdfPath(order.payment_id, fileName);
+        order.pdf_url = `/receipts/${fileName}`;
+      } catch (pdfErr) {
+        console.error('Eroare generare PDF Notă de Plată (comandă online):', pdfErr);
+        order.pdf_url = null;
+        pdfWarning = 'Comanda a fost achitată online, dar generarea PDF a eșuat.';
+      }
+
+      sseHub.broadcast('payment:done', {
+        payment_id: order.payment_id,
+        table_number: order.table_number,
+        total_amount: order.total_price,
+        payment_method: 'Online',
+        table_freed: false,
+        pdf_url: order.pdf_url
+      });
+    }
 
     activeClientTable = Number(table_number);
     sseHub.broadcast('client:table_selected', { table_number: activeClientTable });
 
-    // Emisie SSE instant către KDS și mese
+    // Emisie SSE instant către KDS și mese (și stock:update doar când un ingredient atinge prag critic/epuizare)
     sseHub.broadcast('order:new', order);
     sseHub.broadcast('table:status', { table_number: Number(table_number), status: 'ocupată' });
+    if (order.stock_depleted) {
+      sseHub.broadcast('stock:update', { order_id: order.order_id });
+    }
 
-    res.status(201).json({ success: true, order });
+    res.status(201).json({ success: true, order, ...(pdfWarning ? { pdf_warning: pdfWarning } : {}) });
   } catch (err) {
     // 409 Conflict dacă stocul este insuficient sau eroare de validare
     const statusCode = err.message.includes('Stoc insuficient') ? 409 : 400;
@@ -222,7 +630,7 @@ app.post('/api/orders', (req, res) => {
   }
 });
 
-app.post('/api/orders/:id/status', (req, res) => {
+app.post('/api/orders/:id/status', requireStaffAccess, (req, res) => {
   try {
     const orderId = req.params.id;
     const { status } = req.body;
@@ -241,58 +649,78 @@ app.post('/api/orders/:id/status', (req, res) => {
 });
 
 // ==========================================
-// 5. RUTE ÎNCASARE & BON FISCAL PDF (D-005, D-006)
+// 5. RUTE ÎNCASARE & NOTĂ DE PLATĂ PDF (D-007, D-008)
 // ==========================================
-app.post('/api/payments', async (req, res) => {
+async function handlePaymentSettlement(tableNum, paymentMethod) {
+  const unpaidOrders = db.getTableUnpaidOrders(tableNum);
+  if (!unpaidOrders || unpaidOrders.length === 0) {
+    throw new Error(`Masa ${tableNum} nu are comenzi neachitate de încasat.`);
+  }
+
+  const payment = db.processPayment({
+    table_number: tableNum,
+    payment_method: paymentMethod
+  });
+
+  let pdfUrl = null;
+  let pdfWarning = null;
+  try {
+    const { fileName } = await PDFService.generateBillPDF(payment, unpaidOrders);
+    db.setPaymentPdfPath(payment.payment_id, fileName);
+    payment.pdf_receipt_path = fileName;
+    pdfUrl = `/receipts/${fileName}`;
+  } catch (pdfErr) {
+    console.error('Eroare generare PDF Notă de Plată:', pdfErr);
+    pdfWarning = 'Plata a fost înregistrată, dar generarea PDF a eșuat.';
+  }
+
+  sseHub.broadcast('payment:done', {
+    payment_id: payment.payment_id,
+    table_number: tableNum,
+    total_amount: payment.total_amount,
+    payment_method: payment.payment_method,
+    table_freed: payment.table_freed,
+    pdf_url: pdfUrl
+  });
+  if (payment.table_freed) {
+    sseHub.broadcast('table:status', { table_number: tableNum, status: 'liberă' });
+  }
+
+  return { payment, pdf_url: pdfUrl, ...(pdfWarning ? { pdf_warning: pdfWarning } : {}) };
+}
+
+// Rută dedicată clienților din Meniul Digital / QR (forțează exclusiv metoda 'Online')
+app.post('/api/payments/online', async (req, res) => {
+  try {
+    const tableNum = Number(req.body.table_number);
+    if (!Number.isInteger(tableNum) || tableNum < 1 || tableNum > 12) {
+      return res.status(400).json({ success: false, error: 'Număr masă invalid: trebuie să fie între 1 și 12.' });
+    }
+    const result = await handlePaymentSettlement(tableNum, 'Online');
+    res.status(201).json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/payments', requireStaffAccess, async (req, res) => {
   try {
     const { table_number, payment_method } = req.body;
     const tableNum = Number(table_number);
     if (!Number.isInteger(tableNum) || tableNum < 1 || tableNum > 12) {
       return res.status(400).json({ success: false, error: 'Număr masă invalid: trebuie să fie între 1 și 12.' });
     }
-
-    // 1. Obținere comenzi active pentru masă înainte de închidere
-    const activeOrders = db.getTableActiveOrders(tableNum);
-    if (!activeOrders || activeOrders.length === 0) {
-      return res.status(400).json({ success: false, error: `Masa ${tableNum} nu are comenzi active de încasat.` });
-    }
-
-    // 2. Procesare plată în SQLite (tranzacție atomică D-006)
-    const payment = db.processPayment({
-      table_number: tableNum,
-      payment_method
-    });
-
-    // 3. Generare server-side a bonului fiscal în format PDF
-    const { filePath, fileName } = await PDFService.generateReceiptPDF(payment, activeOrders);
-
-    // Actualizare cale PDF în tabela payments
-    db.db.prepare('UPDATE payments SET pdf_receipt_path = ? WHERE id = ?').run(fileName, payment.payment_id);
-    payment.pdf_receipt_path = fileName;
-
-    // 4. Emisie eveniment SSE eliberare masă și plată confirmată
-    sseHub.broadcast('payment:done', {
-      payment_id: payment.payment_id,
-      table_number: tableNum,
-      total_amount: payment.total_amount,
-      pdf_url: `/receipts/${fileName}`
-    });
-    sseHub.broadcast('table:status', { table_number: tableNum, status: 'liberă' });
-
-    res.status(201).json({
-      success: true,
-      payment,
-      pdf_url: `/receipts/${fileName}`
-    });
+    const result = await handlePaymentSettlement(tableNum, payment_method);
+    res.status(201).json({ success: true, ...result });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
 });
 
-// Obținere istoric plăți / bonuri fiscale emise pentru ecranul de casă
-app.get('/api/payments', (req, res) => {
+// Obținere istoric plăți / note de plată emise (folosit de Admin)
+app.get('/api/payments', requireStaffAccess, (req, res) => {
   try {
-    const payments = db.getPayments(30);
+    const payments = db.getPayments(50);
     const formatted = payments.map(p => ({
       ...p,
       pdf_url: p.pdf_receipt_path ? `/receipts/${p.pdf_receipt_path}` : null
@@ -303,21 +731,23 @@ app.get('/api/payments', (req, res) => {
   }
 });
 
-// Descărcare directă bon fiscal PDF cu protecție sanitară strictă (anti-Path Traversal)
+// Descărcare directă Notă de Plată PDF cu protecție sanitară strictă (anti-Path Traversal)
 app.get('/api/receipts/:fileName', (req, res) => {
   const cleanName = path.basename(req.params.fileName);
-  if (!/^bon_[a-zA-Z0-9_-]+\.pdf$/.test(cleanName)) {
+  if (!/^(nota_plata|bon)_[a-zA-Z0-9_-]+\.pdf$/.test(cleanName)) {
     return res.status(400).send('Nume fișier invalid.');
   }
   const filePath = path.join(receiptsDir, cleanName);
-  if (!fs.existsSync(filePath)) {
-    return res.status(404).send('Bonul fiscal PDF nu a fost găsit.');
-  }
-  res.sendFile(filePath);
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.sendFile(filePath, (err) => {
+    if (err && !res.headersSent) {
+      res.status(err.statusCode === 404 || err.code === 'ENOENT' ? 404 : 500).send('Nota de plată PDF nu a fost găsită.');
+    }
+  });
 });
 
 // ==========================================
-// 6. RUTE CODURI QR (D-005)
+// 6. RUTE CODURI QR (D-007)
 // ==========================================
 app.get('/api/qr/:table_number', async (req, res) => {
   try {
@@ -327,7 +757,7 @@ app.get('/api/qr/:table_number', async (req, res) => {
     }
     const hostUrl = getBaseUrl(req);
     const qrDataUrl = await QRService.generateTableQRDataURL(tableNumber, hostUrl);
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    setQrCacheHeader(res);
     res.json({ success: true, table_number: tableNumber, qr_data_url: qrDataUrl });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -343,7 +773,7 @@ app.get('/api/qr/:table_number/image.png', async (req, res) => {
     const hostUrl = getBaseUrl(req);
     const buffer = await QRService.generateTableQRBuffer(tableNumber, hostUrl);
     res.setHeader('Content-Type', 'image/png');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    setQrCacheHeader(res);
     res.send(buffer);
   } catch (err) {
     res.status(500).send('Eroare generare QR');
@@ -354,7 +784,7 @@ app.get('/api/qr-all', async (req, res) => {
   try {
     const hostUrl = getBaseUrl(req);
     const qrList = await QRService.generateAllTablesQR(hostUrl);
-    res.setHeader('Cache-Control', 'public, max-age=3600');
+    setQrCacheHeader(res);
     res.json({ success: true, qr_codes: qrList });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -362,9 +792,95 @@ app.get('/api/qr-all', async (req, res) => {
 });
 
 // ==========================================
-// 7. RUTE ADMIN & INVENTAR STOCURI
+// 7. RUTE ADMIN, AUTENTIFICARE, ISTORIC & STOCURI
 // ==========================================
-app.get('/api/admin/inventory', (req, res) => {
+app.get('/api/admin/session', (req, res) => {
+  const session = verifyAdminSessionCookie(req);
+  const setupRequired = !process.env.ADMIN_PASSWORD && !db.hasAdminUsers();
+  res.json({
+    success: true,
+    authenticated: Boolean(session),
+    username: session ? session.username : null,
+    setup_required: setupRequired
+  });
+});
+
+app.post('/api/admin/setup', (req, res) => {
+  try {
+    if (process.env.ADMIN_PASSWORD || db.hasAdminUsers()) {
+      return res.status(409).json({ success: false, error: 'Contul de administrator este deja configurat. Folosiți autentificarea.' });
+    }
+    const { username, password } = req.body || {};
+    const created = db.createAdminUser(username, password);
+    const token = signAdminSession(created.username);
+    setAdminSessionCookie(res, token);
+    res.status(201).json({ success: true, authenticated: true, username: created.username });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/login', (req, res) => {
+  try {
+    const { username, password } = req.body || {};
+    const cleanUser = String(username || '').trim();
+    if (!cleanUser || !password) {
+      return res.status(400).json({ success: false, error: 'Introduceți utilizatorul și parola.' });
+    }
+    if (!db.verifyAdminCredentials(cleanUser, String(password))) {
+      return res.status(401).json({ success: false, error: 'Utilizator sau parolă incorectă.' });
+    }
+    const token = signAdminSession(cleanUser);
+    setAdminSessionCookie(res, token);
+    res.json({ success: true, authenticated: true, username: cleanUser });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  clearAdminSessionCookie(res);
+  res.json({ success: true, authenticated: false });
+});
+
+app.get('/api/admin/history/export', requireAdminSession, (req, res) => {
+  try {
+    const format = typeof req.query.format === 'string' ? req.query.format.trim().toLowerCase() : 'json';
+    if (format !== 'json' && format !== 'csv') {
+      return res.status(400).json({ success: false, error: "Format invalid. Permise: 'json' sau 'csv'." });
+    }
+    const exportData = db.getExportHistoryData();
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+
+    res.setHeader('Cache-Control', 'no-store');
+    if (format === 'csv') {
+      const csv = buildHistoryCsv(exportData);
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="istoric_kontiki_${stamp}.csv"`);
+      return res.send(csv);
+    }
+
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="istoric_kontiki_${stamp}.json"`);
+    return res.send(JSON.stringify(exportData, null, 2));
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/history/reset', requireAdminSession, (req, res) => {
+  try {
+    db.resetOperationalHistory();
+    activeClientTable = 1;
+    sseHub.broadcast('client:table_selected', { table_number: 1 });
+    sseHub.broadcast('system:reset', { time: Date.now(), scope: 'history' });
+    res.json({ success: true, message: 'Istoricul (comenzi, plăți, Test A/B) a fost resetat.' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/admin/inventory', requireStaffAccess, (req, res) => {
   try {
     const inventory = db.getInventory();
     res.json({ success: true, inventory });
@@ -373,7 +889,7 @@ app.get('/api/admin/inventory', (req, res) => {
   }
 });
 
-app.post('/api/admin/restock', (req, res) => {
+app.post('/api/admin/restock', requireStaffAccess, (req, res) => {
   try {
     const { ingredient_id, quantity } = req.body;
     const updated = db.restockIngredient(ingredient_id, quantity);
@@ -387,12 +903,12 @@ app.post('/api/admin/restock', (req, res) => {
   }
 });
 
-app.post('/api/admin/reset', (req, res) => {
+app.post('/api/admin/reset', requireAdminSession, (req, res) => {
   try {
     seedDatabase(DB_PATH);
     activeClientTable = 1;
     sseHub.broadcast('client:table_selected', { table_number: 1 });
-    sseHub.broadcast('system:reset', { time: Date.now() });
+    sseHub.broadcast('system:reset', { time: Date.now(), scope: 'full' });
     res.json({ success: true, message: 'Baza de date a fost resetată cu datele inițiale Kon Tiki.' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -400,9 +916,66 @@ app.post('/api/admin/reset', (req, res) => {
 });
 
 // ==========================================
+// 7.1 RUTE TEST A/B (Experiment Extras Upsell)
+// ==========================================
+app.get('/api/ab/assign', (req, res) => {
+  try {
+    const experiment = typeof req.query.experiment === 'string' && req.query.experiment.trim()
+      ? req.query.experiment.trim()
+      : 'extras_upsell_v1';
+    const visitorId = typeof req.query.visitor_id === 'string' ? req.query.visitor_id.trim() : '';
+    const force = typeof req.query.force === 'string' ? req.query.force.trim().toUpperCase() : '';
+
+    const assigned = db.assignAbVariant(experiment, visitorId);
+    if (force === 'A' || force === 'B') {
+      assigned.variant = force;
+      assigned.forced = true;
+    } else if (force !== '') {
+      return res.status(400).json({ success: false, error: "Parametrul 'force' trebuie să fie 'A' sau 'B'." });
+    }
+
+    res.json({ success: true, ...assigned });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/ab/event', (req, res) => {
+  try {
+    const { experiment, variant, visitor_id, event_type, metadata } = req.body || {};
+    const recorded = db.recordAbEvent({
+      experiment: experiment || 'extras_upsell_v1',
+      variant,
+      visitor_id,
+      event_type,
+      metadata
+    });
+    sseHub.broadcast('ab:event', {
+      experiment: recorded.experiment,
+      variant: recorded.variant,
+      event_type: recorded.event_type
+    });
+    res.status(201).json({ success: true, event: recorded });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/ab/results', requireStaffAccess, (req, res) => {
+  try {
+    const experiment = typeof req.query.experiment === 'string' && req.query.experiment.trim()
+      ? req.query.experiment.trim()
+      : 'extras_upsell_v1';
+    const results = db.getAbResults(experiment);
+    res.json({ success: true, ...results });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// ==========================================
 // 8. RUTE STATICE CONVENABILE (PATTERN-001)
 // ==========================================
-app.get('/menu', (req, res) => res.sendFile(path.join(publicDir, 'client-menu.html')));
 app.get('/order-status', (req, res) => res.sendFile(path.join(publicDir, 'order-status.html')));
 app.get('/waiter', (req, res) => res.sendFile(path.join(publicDir, 'waiter.html')));
 app.get('/kds', (req, res) => res.sendFile(path.join(publicDir, 'kds.html')));

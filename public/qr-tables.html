@@ -103,22 +103,24 @@
 <body>
 
   <!-- Top Bar -->
-  <nav class="top-navbar">
-    <div style="display:flex; align-items:center; gap:var(--space-md);">
-      <a href="/" class="brand-title">🍲 Restaurant Kon Tiki</a>
-      <span class="badge badge-info">Standuri QR Mese</span>
-    </div>
-    <div class="nav-links">
-      <a href="/" class="nav-link">Hub</a>
-      <a href="/client-menu.html?masa=1" class="nav-link">Meniu</a>
-      <a href="/waiter.html" class="nav-link">Ospătar</a>
-      <button class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Comută tema">
-        <span id="theme-toggle-label">🌙 Temă</span>
-      </button>
-    </div>
-  </nav>
+  <header>
+    <nav class="top-navbar" aria-label="Navigare principală">
+      <div style="display:flex; align-items:center; gap:var(--space-md);">
+        <a href="/" class="brand-title">🍲 Restaurant Kon Tiki</a>
+        <span class="badge badge-info">Standuri QR Mese</span>
+      </div>
+      <div class="nav-links">
+        <a href="/" class="nav-link">Hub</a>
+        <a href="/client-menu.html?masa=1" class="nav-link">Meniu</a>
+        <a href="/waiter.html" class="nav-link">Ospătar</a>
+        <button class="theme-toggle-btn" onclick="toggleTheme()" aria-label="Comută tema">
+          <span id="theme-toggle-label">🌙 Temă</span>
+        </button>
+      </div>
+    </nav>
+  </header>
 
-  <div class="qr-page-container">
+  <main class="qr-page-container">
 
     <div class="print-controls-bar">
       <div>
@@ -140,7 +142,7 @@
       </div>
     </div>
 
-  </div>
+  </main>
 
   <script src="/js/app.js"></script>
   <script>
@@ -169,7 +171,7 @@
               Scanați cu camera telefonului pentru <strong>Meniul Digital</strong> și stadiul preparării în timp real.
             </div>
             <div style="font-size: 10px; color: #8c3a1e; margin-top: 8px;">
-              ${item.url}
+              ${escapeHtml(item.url)}
             </div>
           `;
           container.appendChild(card);

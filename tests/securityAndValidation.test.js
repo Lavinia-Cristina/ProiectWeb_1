@@ -105,4 +105,184 @@ describe('Security & Input Validation Tests', () => {
       db.restockIngredient('paine', Infinity);
     }, /Cantitate invalidă/);
   });
+
+  it('6. Plata online la plasarea comenzii ignoră prețul trimis de client și înregistrează totalul autoritar în payments', () => {
+    const order = db.placeOrderAtomic({
+      table_number: 6,
+      pay_online: true,
+      client_supplied_price: 0.01,
+      items: [{ dish_id: 'ciorba_burta', quantity: 2, extras: ['extra_smantana'] }]
+    });
+
+    assert.equal(order.total_price, 56.00);
+    assert.equal(order.payment_status, 'achitată');
+    assert.equal(order.payment_method, 'Online');
+
+    const paymentRow = db.db.prepare('SELECT total_amount, payment_method FROM payments WHERE id = ?').get(order.payment_id);
+    assert.equal(paymentRow.total_amount, 56.00);
+    assert.equal(paymentRow.payment_method, 'Online');
+  });
+
+  it('7. Migrare automată a tabelei payments vechi pentru a permite metoda "Online"', () => {
+    const { DatabaseSync } = require('node:sqlite');
+    const LEGACY_DB = path.join(__dirname, 'test_legacy_migration.db');
+    if (fs.existsSync(LEGACY_DB)) fs.unlinkSync(LEGACY_DB);
+
+    // Creăm o bază SQLite cu vechea constrângere fără 'Online'
+    const raw = new DatabaseSync(LEGACY_DB);
+    raw.exec(`
+      CREATE TABLE tables (table_number INTEGER PRIMARY KEY, status TEXT NOT NULL, qr_code_url TEXT NOT NULL);
+      INSERT INTO tables VALUES (1, 'ocupată', '/client-menu.html?masa=1');
+      CREATE TABLE orders (id TEXT PRIMARY KEY, table_number INTEGER, status TEXT NOT NULL, total_price REAL NOT NULL, placed_at INTEGER NOT NULL, ready_at INTEGER, paid_at INTEGER);
+      INSERT INTO orders VALUES ('ord-legacy-1', 1, 'servită', 24.0, 1000, 1200, NULL);
+      CREATE TABLE payments (
+        id TEXT PRIMARY KEY,
+        table_number INTEGER,
+        order_ids TEXT NOT NULL,
+        payment_method TEXT NOT NULL CHECK(payment_method IN ('Card', 'Numerar')),
+        total_amount REAL NOT NULL,
+        pdf_receipt_path TEXT,
+        paid_at INTEGER NOT NULL
+      );
+    `);
+    raw.close();
+
+    const migratedDb = new RestaurantDB(LEGACY_DB);
+    const payment = migratedDb.processPayment({ table_number: 1, payment_method: 'Online' });
+    assert.equal(payment.payment_method, 'Online');
+    assert.equal(payment.total_amount, 24.0);
+    assert.equal(payment.table_freed, true);
+
+    migratedDb.close();
+    if (fs.existsSync(LEGACY_DB)) {
+      try { fs.unlinkSync(LEGACY_DB); } catch {}
+    }
+  });
+
+  it('8. Respinge pay_online non-boolean (ex. "false") și table_number invalid pe GET /api/orders/table/:table_number', async () => {
+    const badPayOnline = await fetch(`${baseUrl}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        table_number: 2,
+        pay_online: 'false',
+        items: [{ dish_id: 'ciorba_burta', quantity: 1 }]
+      })
+    });
+    assert.equal(badPayOnline.status, 400);
+
+    const badTableZero = await fetch(`${baseUrl}/api/orders/table/0`);
+    assert.equal(badTableZero.status, 400);
+
+    const badTableNan = await fetch(`${baseUrl}/api/orders/table/abc`);
+    assert.equal(badTableNan.status, 400);
+  });
+
+  it('9. Impune mașina de stări a comenzii și blochează eliberarea mesei cât timp există comenzi neachitate/neservite', () => {
+    const ord = db.placeOrderAtomic({
+      table_number: 4,
+      pay_online: true,
+      items: [{ dish_id: 'ciorba_burta', quantity: 1 }]
+    });
+
+    // Nu se poate sări direct din 'plasată' în 'servită'
+    assert.throws(() => {
+      db.updateOrderStatus(ord.order_id, 'servită');
+    }, /Tranziție de stare nepermisă/);
+
+    // Nu se poate elibera Masa 4 cât timp comanda online este încă 'plasată'
+    assert.throws(() => {
+      db.updateTableStatus(4, 'liberă');
+    }, /nu poate fi eliberată/);
+
+    // După gata -> servită, Masa 4 poate fi eliberată
+    db.updateOrderStatus(ord.order_id, 'gata');
+    db.updateOrderStatus(ord.order_id, 'servită');
+    const freed = db.updateTableStatus(4, 'liberă');
+    assert.equal(freed.status, 'liberă');
+
+    // Nu se poate întoarce comanda la 'plasată'
+    assert.throws(() => {
+      db.updateOrderStatus(ord.order_id, 'plasată');
+    }, /deja achitată/);
+  });
+
+  it('10. Respinge query params invalizi pe GET /api/orders, protejează rutele cu STAFF_ACCESS_TOKEN și blochează Host extern la QR', async () => {
+    const badStatusType = await fetch(`${baseUrl}/api/orders?status[]=plasată`);
+    assert.equal(badStatusType.status, 400);
+
+    const badLimit = await fetch(`${baseUrl}/api/orders?limit=abc`);
+    assert.equal(badLimit.status, 400);
+
+    // POST /api/client-table fără body nu trebuie să dea 500
+    const badClientTable = await fetch(`${baseUrl}/api/client-table`, { method: 'POST' });
+    assert.equal(badClientTable.status, 400);
+
+    // Host header extern nu trebuie reflectat în QR URL (folosim node:http deoarece fetch ignoră headerul Host)
+    const http = require('node:http');
+    const parsed = new URL(baseUrl);
+    const qrData = await new Promise((resolve, reject) => {
+      const req = http.request({
+        hostname: parsed.hostname,
+        port: parsed.port,
+        path: '/api/qr-all',
+        method: 'GET',
+        headers: { Host: 'attacker.example' }
+      }, (res) => {
+        let raw = '';
+        res.on('data', c => raw += c);
+        res.on('end', () => resolve(JSON.parse(raw)));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.ok(qrData.qr_codes[0].url.startsWith('http://localhost:'));
+    assert.ok(!qrData.qr_codes[0].url.includes('attacker.example'));
+
+    // Cu STAFF_ACCESS_TOKEN setat, rutele de citire și scriere staff cer x-staff-token și /api/tables ascunde active_orders
+    const prevToken = process.env.STAFF_ACCESS_TOKEN;
+    process.env.STAFF_ACCESS_TOKEN = 'test-secret-token';
+    try {
+      const deniedOrders = await fetch(`${baseUrl}/api/orders`);
+      assert.equal(deniedOrders.status, 403);
+
+      const deniedInv = await fetch(`${baseUrl}/api/admin/inventory`);
+      assert.equal(deniedInv.status, 403);
+
+      const publicTables = await (await fetch(`${baseUrl}/api/tables`)).json();
+      assert.equal(publicTables.tables[0].active_orders, undefined);
+
+      const staffPromptRes = await fetch(`${baseUrl}/api/tables?staff=1`);
+      assert.equal(staffPromptRes.status, 403);
+
+      const staffTables = await (await fetch(`${baseUrl}/api/tables?staff=1`, {
+        headers: { 'x-staff-token': 'test-secret-token' }
+      })).json();
+      assert.ok(Array.isArray(staffTables.tables[0].active_orders));
+
+      const allowedInv = await fetch(`${baseUrl}/api/admin/inventory`, {
+        headers: { 'x-staff-token': 'test-secret-token' }
+      });
+      assert.equal(allowedInv.status, 200);
+    } finally {
+      if (prevToken === undefined) delete process.env.STAFF_ACCESS_TOKEN;
+      else process.env.STAFF_ACCESS_TOKEN = prevToken;
+    }
+  });
+
+  it('11. Tranziția mesei rezervate la ocupată la plasarea comenzii și blocarea rezervării cu comenzi active', () => {
+    db.updateTableStatus(10, 'rezervată');
+    const ord = db.placeOrderAtomic({
+      table_number: 10,
+      items: [{ dish_id: 'ciorba_burta', quantity: 1 }]
+    });
+    assert.ok(ord.order_id.startsWith('ord-'));
+
+    const t10 = db.getTables().find(t => t.table_number === 10);
+    assert.equal(t10.status, 'ocupată');
+
+    assert.throws(() => {
+      db.updateTableStatus(10, 'rezervată');
+    }, /comenzi active/);
+  });
 });
