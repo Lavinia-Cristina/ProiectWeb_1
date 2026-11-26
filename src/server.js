@@ -26,6 +26,13 @@ const AllergenService = require('./services/allergenService');
 const compression = require('compression');
 
 const app = express();
+if (fs.existsSync(path.join(__dirname, '../.env')) && typeof process.loadEnvFile === 'function') {
+  try {
+    process.loadEnvFile(path.join(__dirname, '../.env'));
+  } catch {
+    // Ignoră .env invalid sau inaccesibil
+  }
+}
 const PORT = process.env.PORT || 3000;
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, '../data/restaurant.db');
 
@@ -796,28 +803,13 @@ app.get('/api/qr-all', async (req, res) => {
 // ==========================================
 app.get('/api/admin/session', (req, res) => {
   const session = verifyAdminSessionCookie(req);
-  const setupRequired = !process.env.ADMIN_PASSWORD && !db.hasAdminUsers();
+  const configured = Boolean(process.env.ADMIN_PASSWORD || db.hasAdminUsers());
   res.json({
     success: true,
     authenticated: Boolean(session),
     username: session ? session.username : null,
-    setup_required: setupRequired
+    configured
   });
-});
-
-app.post('/api/admin/setup', (req, res) => {
-  try {
-    if (process.env.ADMIN_PASSWORD || db.hasAdminUsers()) {
-      return res.status(409).json({ success: false, error: 'Contul de administrator este deja configurat. Folosiți autentificarea.' });
-    }
-    const { username, password } = req.body || {};
-    const created = db.createAdminUser(username, password);
-    const token = signAdminSession(created.username);
-    setAdminSessionCookie(res, token);
-    res.status(201).json({ success: true, authenticated: true, username: created.username });
-  } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
-  }
 });
 
 app.post('/api/admin/login', (req, res) => {
@@ -825,10 +817,16 @@ app.post('/api/admin/login', (req, res) => {
     const { username, password } = req.body || {};
     const cleanUser = String(username || '').trim();
     if (!cleanUser || !password) {
-      return res.status(400).json({ success: false, error: 'Introduceți utilizatorul și parola.' });
+      return res.status(400).json({ success: false, error: 'Introduceți numele și parola.' });
+    }
+    if (!process.env.ADMIN_PASSWORD && !db.hasAdminUsers()) {
+      return res.status(503).json({
+        success: false,
+        error: 'Contul de administrator nu este configurat. Setați variabilele de mediu ADMIN_USERNAME și ADMIN_PASSWORD.'
+      });
     }
     if (!db.verifyAdminCredentials(cleanUser, String(password))) {
-      return res.status(401).json({ success: false, error: 'Utilizator sau parolă incorectă.' });
+      return res.status(401).json({ success: false, error: 'Nume sau parolă incorectă.' });
     }
     const token = signAdminSession(cleanUser);
     setAdminSessionCookie(res, token);
@@ -986,6 +984,10 @@ app.get('/qr-tables', (req, res) => res.sendFile(path.join(publicDir, 'qr-tables
 
 // Pornire server
 if (require.main === module) {
+  const tableCount = db.db.prepare('SELECT COUNT(*) AS cnt FROM tables').get();
+  if (!tableCount || tableCount.cnt === 0) {
+    seedDatabase(DB_PATH);
+  }
   app.listen(PORT, () => {
     console.log(`====================================================`);
     console.log(`Restaurant Kon Tiki Server pornit pe portul ${PORT}`);

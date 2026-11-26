@@ -8,8 +8,8 @@
 <!-- graffino-agentic:end -->
 
 ## Index
-- D-005 · Generare server-side pentru coduri QR și bonuri fiscale PDF · superseded-by D-007
-- D-006 · Consum cumulativ pe masă și bon fiscal unic la încasare · superseded-by D-008
+- D-005 · Generare server-side pentru coduri QR și bonuri fiscale PDF · _superseded-by D-007_
+- D-006 · Consum cumulativ pe masă și bon fiscal unic la încasare · _superseded-by D-008_
 
 ---
 

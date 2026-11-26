@@ -1,0 +1,17 @@
+services:
+  kontiki:
+    build: .
+    container_name: kontiki-restaurant
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      PORT: "3000"
+      DB_PATH: "/app/data/restaurant.db"
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      SESSION_SECRET: "${SESSION_SECRET:-}"
+      BASE_URL: "${BASE_URL:-}"
+      STAFF_ACCESS_TOKEN: "${STAFF_ACCESS_TOKEN:-}"
+    volumes:
+      - ./data:/app/data

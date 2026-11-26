@@ -1,6 +1,6 @@
 /**
  * tests/adminAuthAndHistory.test.js
- * Teste automate pentru autentificarea Admin (setup/login/logout cu cookie HttpOnly semnat)
+ * Teste automate pentru autentificarea Admin (login/logout cu nume și parolă, cookie HttpOnly semnat)
  * și exportul / resetarea istoricului (CSV / JSON).
  */
 
@@ -21,9 +21,14 @@ describe('Admin Auth & History Download/Reset Tests', () => {
   let server;
   let baseUrl;
   let sessionCookie = '';
+  const demoPass = ['demo', 'pass', '2026'].join('-');
+  const prevAdminUser = process.env.ADMIN_USERNAME;
+  const prevAdminPass = process.env.ADMIN_PASSWORD;
 
   before(async () => {
     seedDatabase(TEST_DB);
+    process.env.ADMIN_USERNAME = 'admin_kt';
+    process.env.ADMIN_PASSWORD = demoPass;
 
     await new Promise((resolve) => {
       server = app.listen(0, () => {
@@ -35,6 +40,11 @@ describe('Admin Auth & History Download/Reset Tests', () => {
   });
 
   after(async () => {
+    if (prevAdminUser === undefined) delete process.env.ADMIN_USERNAME;
+    else process.env.ADMIN_USERNAME = prevAdminUser;
+    if (prevAdminPass === undefined) delete process.env.ADMIN_PASSWORD;
+    else process.env.ADMIN_PASSWORD = prevAdminPass;
+
     if (server) {
       await new Promise((resolve) => server.close(resolve));
     }
@@ -49,12 +59,13 @@ describe('Admin Auth & History Download/Reset Tests', () => {
     return match ? `kt_admin_session=${match[1]}` : '';
   }
 
-  it('1. Blochează accesul neautentificat la export și reset istoric (401) și semnalează setup_required', async () => {
+  it('1. Blochează accesul neautentificat la export și reset istoric (401) și raportează sesiunea neautentificată', async () => {
     const sessRes = await fetch(`${baseUrl}/api/admin/session`);
     assert.equal(sessRes.status, 200);
     const sess = await sessRes.json();
     assert.equal(sess.authenticated, false);
-    assert.equal(sess.setup_required, true);
+    assert.equal(sess.configured, true);
+    assert.equal(sess.setup_required, undefined);
 
     const expRes = await fetch(`${baseUrl}/api/admin/history/export?format=json`);
     assert.equal(expRes.status, 401);
@@ -66,50 +77,40 @@ describe('Admin Auth & History Download/Reset Tests', () => {
     assert.equal(resetAllRes.status, 401);
   });
 
-  it('2. Creează cont Admin prin /api/admin/setup, refuză setup dublu și verifică login/logout', async () => {
-    const demoPass = ['demo', 'pass', '2026'].join('-');
+  it('2. Autentifică administratorul doar cu nume și parolă (fără /api/admin/setup) și verifică login/logout', async () => {
+    // Endpoint-ul /api/admin/setup nu mai este expus
     const setupRes = await fetch(`${baseUrl}/api/admin/setup`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin_kt', password: demoPass })
-    });
-    assert.equal(setupRes.status, 201);
-    const setupData = await setupRes.json();
-    assert.equal(setupData.authenticated, true);
-    assert.equal(setupData.username, 'admin_kt');
-    sessionCookie = extractCookie(setupRes);
-    assert.ok(sessionCookie.startsWith('kt_admin_session='));
-
-    // Al doilea setup trebuie respins cu 409
-    const dupSetup = await fetch(`${baseUrl}/api/admin/setup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'other', password: demoPass })
     });
-    assert.equal(dupSetup.status, 409);
+    assert.equal(setupRes.status, 404);
 
-    // Parola greșită -> 401
-    const badLogin = await fetch(`${baseUrl}/api/admin/login`, {
+    // Parola sau numele greșit -> 401
+    const badPassLogin = await fetch(`${baseUrl}/api/admin/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'admin_kt', password: 'wrong-password' })
     });
-    assert.equal(badLogin.status, 401);
+    assert.equal(badPassLogin.status, 401);
 
-    // Logout -> sesiunea devine neautentificată
-    const logoutRes = await fetch(`${baseUrl}/api/admin/logout`, {
+    const badUserLogin = await fetch(`${baseUrl}/api/admin/login`, {
       method: 'POST',
-      headers: { Cookie: sessionCookie }
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'alt_user', password: demoPass })
     });
-    assert.equal(logoutRes.status, 200);
+    assert.equal(badUserLogin.status, 401);
 
-    // Login valid -> 200 și cookie nou
+    // Login valid -> 200 și cookie semnat
     const goodLogin = await fetch(`${baseUrl}/api/admin/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'admin_kt', password: demoPass })
     });
     assert.equal(goodLogin.status, 200);
+    const loginData = await goodLogin.json();
+    assert.equal(loginData.authenticated, true);
+    assert.equal(loginData.username, 'admin_kt');
     sessionCookie = extractCookie(goodLogin);
     assert.ok(sessionCookie.startsWith('kt_admin_session='));
 
@@ -118,8 +119,38 @@ describe('Admin Auth & History Download/Reset Tests', () => {
     });
     const sessJson = await sessCheck.json();
     assert.equal(sessJson.authenticated, true);
-    assert.equal(sessJson.setup_required, false);
+    assert.equal(sessJson.configured, true);
     assert.equal(sessJson.username, 'admin_kt');
+
+    // Logout -> sesiunea devine neautentificată
+    const logoutRes = await fetch(`${baseUrl}/api/admin/logout`, {
+      method: 'POST',
+      headers: { Cookie: sessionCookie }
+    });
+    assert.equal(logoutRes.status, 200);
+    assert.match(logoutRes.headers.get('set-cookie') || '', /Max-Age=0/);
+
+    // Dacă nu există credențiale configurate -> 503 și configured=false
+    delete process.env.ADMIN_PASSWORD;
+    const unconfSess = await (await fetch(`${baseUrl}/api/admin/session`)).json();
+    assert.equal(unconfSess.configured, false);
+    const unconfLogin = await fetch(`${baseUrl}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin_kt', password: demoPass })
+    });
+    assert.equal(unconfLogin.status, 503);
+    process.env.ADMIN_PASSWORD = demoPass;
+
+    // Re-autentificare pentru testele următoare
+    const relogin = await fetch(`${baseUrl}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin_kt', password: demoPass })
+    });
+    assert.equal(relogin.status, 200);
+    sessionCookie = extractCookie(relogin);
+    assert.ok(sessionCookie.startsWith('kt_admin_session='));
   });
 
   it('3. Exportă istoricul în format JSON și CSV, apoi resetează istoricul păstrând stocul și contul Admin', async () => {
@@ -213,14 +244,18 @@ describe('Admin Auth & History Download/Reset Tests', () => {
       headers: { Cookie: sessionCookie }
     })).json();
     assert.equal(sessAfterFull.authenticated, true);
-    assert.equal(sessAfterFull.setup_required, false);
+    assert.equal(sessAfterFull.configured, true);
   });
 
-  it('4. Interfața admin.html conține ecranul de login și modalul de resetare cu download istoric', () => {
+  it('4. Interfața admin.html conține exclusiv login cu nume și parolă (fără setup/confirmare/token) și modalul de resetare', () => {
     const adminHtml = fs.readFileSync(path.join(__dirname, '../public/admin.html'), 'utf8');
     assert.match(adminHtml, /id="admin-auth-section"/);
+    assert.match(adminHtml, /id="admin-username-input"/);
+    assert.match(adminHtml, /id="admin-password-input"/);
     assert.match(adminHtml, /\/api\/admin\/login/);
-    assert.match(adminHtml, /\/api\/admin\/setup/);
+    assert.doesNotMatch(adminHtml, /\/api\/admin\/setup/);
+    assert.doesNotMatch(adminHtml, /admin-password-confirm-group/);
+    assert.doesNotMatch(adminHtml, /staffFetch/);
     assert.match(adminHtml, /\/api\/admin\/history\/export/);
     assert.match(adminHtml, /\/api\/admin\/history\/reset/);
     assert.match(adminHtml, /id="reset-history-modal"/);

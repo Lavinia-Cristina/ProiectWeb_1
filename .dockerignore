@@ -1,0 +1,10 @@
+node_modules
+.git
+.claude
+.agents
+docs
+tests
+data/*.db*
+data/receipts/*.pdf
+.env
+*.md

@@ -216,13 +216,13 @@
     </nav>
   </header>
 
-  <!-- Ecran Autentificare / Configurare Inițială Admin -->
+  <!-- Ecran Autentificare Admin -->
   <section class="admin-auth-wrapper" id="admin-auth-section" aria-label="Autentificare Administrator">
     <div class="admin-auth-card">
       <div>
         <h1 class="card-header-title" id="admin-auth-title" style="font-size:20px; margin-bottom:4px;">🔐 Autentificare Administrator</h1>
         <p id="admin-auth-subtitle" style="font-size:13px; color:var(--color-text-muted);">
-          Introduceți datele de acces pentru a administra comenzile, stocurile și istoricul.
+          Introduceți numele și parola pentru a administra comenzile, stocurile și istoricul.
         </p>
       </div>
 
@@ -230,16 +230,12 @@
 
       <form id="admin-auth-form" onsubmit="submitAdminAuth(event)" style="display:flex; flex-direction:column; gap:var(--space-sm);">
         <div class="admin-auth-field">
-          <label for="admin-username-input">Utilizator</label>
+          <label for="admin-username-input">Nume</label>
           <input type="text" id="admin-username-input" class="admin-auth-input" autocomplete="username" placeholder="ex. admin" required>
         </div>
         <div class="admin-auth-field">
           <label for="admin-password-input">Parolă</label>
           <input type="password" id="admin-password-input" class="admin-auth-input" autocomplete="current-password" placeholder="Introduceți parola" required>
-        </div>
-        <div class="admin-auth-field" id="admin-password-confirm-group" style="display:none;">
-          <label for="admin-password-confirm-input">Confirmă parola</label>
-          <input type="password" id="admin-password-confirm-input" class="admin-auth-input" autocomplete="new-password" placeholder="Repetați parola">
         </div>
         <button type="submit" class="btn btn-primary" id="admin-auth-submit-btn" style="margin-top:4px; width:100%;">
           🔑 Autentifică-te
@@ -467,8 +463,19 @@
     let adminOrdersCache = [];
     let adminOrderCounts = { total: 0, active: 0, paid: 0 };
     let isAdminAuthenticated = false;
-    let adminSetupRequired = false;
     let pendingResetMode = 'history';
+
+    async function adminFetch(url, options = {}) {
+      const res = await fetch(url, options);
+      if (res.status === 401 || res.status === 403) {
+        if (isAdminAuthenticated) {
+          isAdminAuthenticated = false;
+          showToast('Sesiunea a expirat. Autentificați-vă din nou.', 'warning');
+        }
+        await checkAdminSession();
+      }
+      return res;
+    }
 
     function showAuthError(msg) {
       const errEl = document.getElementById('admin-auth-error');
@@ -484,7 +491,6 @@
 
     function applyAdminSessionUI(sessionData) {
       isAdminAuthenticated = Boolean(sessionData && sessionData.authenticated);
-      adminSetupRequired = Boolean(sessionData && sessionData.setup_required);
 
       const authSection = document.getElementById('admin-auth-section');
       const mainContent = document.getElementById('admin-main-content');
@@ -507,28 +513,10 @@
         userPill.style.display = 'none';
         logoutBtn.style.display = 'none';
 
-        const titleEl = document.getElementById('admin-auth-title');
-        const subEl = document.getElementById('admin-auth-subtitle');
-        const confirmGroup = document.getElementById('admin-password-confirm-group');
-        const confirmInput = document.getElementById('admin-password-confirm-input');
-        const passInput = document.getElementById('admin-password-input');
-        const submitBtn = document.getElementById('admin-auth-submit-btn');
-
-        if (adminSetupRequired) {
-          titleEl.textContent = '🔐 Configurare Cont Administrator';
-          subEl.textContent = 'Prima accesare: creați utilizatorul și parola pentru panoul de administrare.';
-          confirmGroup.style.display = 'flex';
-          confirmInput.required = true;
-          passInput.setAttribute('autocomplete', 'new-password');
-          submitBtn.textContent = '✓ Creează Cont & Autentifică-mă';
+        if (sessionData && sessionData.configured === false) {
+          showAuthError('Contul de administrator nu este configurat. Setați variabilele de mediu ADMIN_USERNAME și ADMIN_PASSWORD.');
         } else {
-          titleEl.textContent = '🔐 Autentificare Administrator';
-          subEl.textContent = 'Introduceți datele de acces pentru a administra comenzile, stocurile și istoricul.';
-          confirmGroup.style.display = 'none';
-          confirmInput.required = false;
-          confirmInput.value = '';
-          passInput.setAttribute('autocomplete', 'current-password');
-          submitBtn.textContent = '🔑 Autentifică-te';
+          showAuthError('');
         }
       }
     }
@@ -551,16 +539,14 @@
 
       const username = (document.getElementById('admin-username-input').value || '').trim();
       const password = document.getElementById('admin-password-input').value || '';
-      const confirmPass = document.getElementById('admin-password-confirm-input').value || '';
 
-      if (adminSetupRequired && password !== confirmPass) {
-        showAuthError('Parolele introduse nu coincid.');
+      if (!username || !password) {
+        showAuthError('Introduceți numele și parola.');
         return;
       }
 
-      const endpoint = adminSetupRequired ? '/api/admin/setup' : '/api/admin/login';
       try {
-        const res = await fetch(endpoint, {
+        const res = await fetch('/api/admin/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username, password })
@@ -568,7 +554,6 @@
         const data = await res.json();
         if (data.success && data.authenticated) {
           document.getElementById('admin-password-input').value = '';
-          document.getElementById('admin-password-confirm-input').value = '';
           applyAdminSessionUI(data);
           showToast(`✓ Autentificat ca ${data.username}`, 'success');
         } else {
@@ -590,10 +575,8 @@
     async function downloadAdminHistory(format = 'csv') {
       try {
         const cleanFormat = format === 'json' ? 'json' : 'csv';
-        const res = await staffFetch(`/api/admin/history/export?format=${cleanFormat}`);
-        if (res.status === 401) {
-          showToast('Sesiunea a expirat. Autentificați-vă din nou.', 'warning');
-          await checkAdminSession();
+        const res = await adminFetch(`/api/admin/history/export?format=${cleanFormat}`);
+        if (res.status === 401 || res.status === 403) {
           return;
         }
         if (!res.ok) {
@@ -645,11 +628,9 @@
     async function confirmResetAction() {
       const endpoint = pendingResetMode === 'full' ? '/api/admin/reset' : '/api/admin/history/reset';
       try {
-        const res = await staffFetch(endpoint, { method: 'POST' });
-        if (res.status === 401) {
+        const res = await adminFetch(endpoint, { method: 'POST' });
+        if (res.status === 401 || res.status === 403) {
           closeResetModal();
-          showToast('Sesiunea a expirat. Autentificați-vă din nou.', 'warning');
-          await checkAdminSession();
           return;
         }
         const data = await res.json();
@@ -717,7 +698,8 @@
           params.set('table_number', tableFilter);
         }
 
-        const res = await staffFetch(`/api/orders?${params.toString()}`);
+        const res = await adminFetch(`/api/orders?${params.toString()}`);
+        if (res.status === 401 || res.status === 403) return;
         const data = await res.json();
         if (data.success) {
           adminOrdersCache = data.orders || [];
@@ -799,7 +781,8 @@
 
     async function loadInventory() {
       try {
-        const res = await staffFetch('/api/admin/inventory');
+        const res = await adminFetch('/api/admin/inventory');
+        if (res.status === 401 || res.status === 403) return;
         const data = await res.json();
         const tbody = document.getElementById('inventory-tbody');
 
@@ -846,11 +829,12 @@
       }
 
       try {
-        const res = await staffFetch('/api/admin/restock', {
+        const res = await adminFetch('/api/admin/restock', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ingredient_id: ingredientId, quantity })
         });
+        if (res.status === 401 || res.status === 403) return;
         const data = await res.json();
         if (data.success) {
           showToast(`✓ Aprovizionat: +${quantity} ${data.ingredient.unit} ${data.ingredient.name}`, 'success');
@@ -865,7 +849,8 @@
 
     async function loadAbResults() {
       try {
-        const res = await staffFetch('/api/ab/results?experiment=extras_upsell_v1');
+        const res = await adminFetch('/api/ab/results?experiment=extras_upsell_v1');
+        if (res.status === 401 || res.status === 403) return;
         const data = await res.json();
         const tbody = document.getElementById('ab-results-tbody');
         if (!data.success || !tbody) return;
