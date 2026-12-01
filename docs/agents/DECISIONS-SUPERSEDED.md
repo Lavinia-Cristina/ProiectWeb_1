@@ -10,6 +10,7 @@
 ## Index
 - D-005 · Generare server-side pentru coduri QR și bonuri fiscale PDF · _superseded-by D-007_
 - D-006 · Consum cumulativ pe masă și bon fiscal unic la încasare · _superseded-by D-008_
+- D-008 · Consum cumulativ pe masă cu plată la casier sau online din meniu/QR și Notă de Plată PDF · _superseded-by D-009_
 
 ---
 
@@ -24,3 +25,10 @@
 - **Rule:** Toate articolele comandate succesiv pe o masă activă se cumulează pe masa respectivă; casierul încasează întreaga consumație a mesei pe un singur document bon fiscal PDF la finalul servirii, moment în care masa devine liberă.
 - **Why:** Asigură fluxul operațional corect din restaurant unde oaspeții pot comanda suplimentar pe parcursul mesei și achită o singură notă de plată consolidată.
 - **Evidence:** Confirmat de utilizator în sesiunea din 2026-11-19 (opțiunea A).
+
+## D-008 · Consum cumulativ pe masă cu plată la casier sau online din meniu/QR și Notă de Plată PDF
+- **Status:** superseded-by D-009
+- **Rule:** Clientul poate achita online (simulat cu cardul) din Meniul Digital / meniul QR atât la plasarea comenzii, cât și pentru consumația activă neachitată a mesei. Comenzile achitate online la plasare intră în bucătărie cu starea `plasată` și `payment_status='achitată'`, păstrând masa `ocupată` până la servire/eliberare; casierul încasează doar consumația rămasă neachitată pe masă și emite Nota de Plată PDF, iar lista completă a comenzilor și a plăților este gestionată în ecranul Admin.
+- **Why:** Permite plata online din meniu și meniul QR fără a elibera prematur masa sau a dubla încasarea la casier, mutând istoricul comenzilor în Admin conform cerințelor din 2026-11-26.
+- **Evidence:** Confirmat de utilizator în sesiunea din 2026-11-26 (înlocuiește D-006).
+- **Confirmed:** 2026-11-26

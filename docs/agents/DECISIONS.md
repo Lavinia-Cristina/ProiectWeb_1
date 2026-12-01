@@ -11,7 +11,7 @@
 - D-002 · Transmitere comenzi în timp real via SSE sau WebSocket
 - D-004 · Calcul autoritar al prețurilor pe server și test anti-manipulare
 - D-007 · Generare server-side pentru coduri QR și Note de Plată PDF
-- D-008 · Consum cumulativ pe masă cu plată la casier sau online din meniu/QR și Notă de Plată PDF
+- D-009 · Plată cu cardul și numerar exclusiv prin Casier, marcare automată Încasat la generarea Notei de Plată și interfață Kiosk touch
 
 ---
 
@@ -43,9 +43,9 @@
 - **Evidence:** Confirmat de utilizator în sesiunea din 2026-11-26 (înlocuiește D-005).
 - **Confirmed:** 2026-11-26
 
-## D-008 · Consum cumulativ pe masă cu plată la casier sau online din meniu/QR și Notă de Plată PDF
+## D-009 · Plată cu cardul și numerar exclusiv prin Casier, marcare automată Încasat la generarea Notei de Plată și interfață Kiosk touch
 - **Status:** approved
-- **Rule:** Clientul poate achita online (simulat cu cardul) din Meniul Digital / meniul QR atât la plasarea comenzii, cât și pentru consumația activă neachitată a mesei. Comenzile achitate online la plasare intră în bucătărie cu starea `plasată` și `payment_status='achitată'`, păstrând masa `ocupată` până la servire/eliberare; casierul încasează doar consumația rămasă neachitată pe masă și emite Nota de Plată PDF, iar lista completă a comenzilor și a plăților este gestionată în ecranul Admin.
-- **Why:** Permite plata online din meniu și meniul QR fără a elibera prematur masa sau a dubla încasarea la casier, mutând istoricul comenzilor în Admin conform cerințelor din 2026-11-26.
-- **Evidence:** Confirmat de utilizator în sesiunea din 2026-11-26 (înlocuiește D-006).
-- **Confirmed:** 2026-11-26
+- **Rule:** Plata cu cardul și plata numerar se efectuează exclusiv prin ecranul Casier (`/cashier`), fără auto-încasare online directă din Meniul Digital sau Stadiul Comenzii; din ecranele de client, utilizatorul poate doar plasa comanda și solicita plata cu cardul sau numerar la Casier. În ecranul Casier, generarea Notei de Plată marchează imediat consumația neachitată a mesei ca `încasat` (`status='achitată'`, `payment_status='achitată'`), eliberează masa și emite PDF-ul (`nota_plata_<id>.pdf`) cu mențiunea `STATUS: ÎNCASAT` (fără opțiune de emitere a unei note neachitate). Toate ecranele aplicației sunt optimizate pentru terminale Kiosk touch mari (landscape și portrait, ținte tactile ≥ 56px, layout adaptiv pe ecran lat).
+- **Why:** Centralizează toate încasările (inclusiv plata cu cardul) la Casier, elimină ambiguitatea dintre generarea notei și încasare și optimizează operarea pe ecrane tactile mari de tip Kiosk.
+- **Evidence:** Confirmat de utilizator în sesiunea din 2026-12-01 (înlocuiește D-008).
+- **Confirmed:** 2026-12-01

@@ -58,7 +58,7 @@ board or Figma.
 
 **Interaction and accessibility**
 - Every control is reachable and usable with the keyboard, with a visible focus ring.
-- Hit targets ≥ 44 × 44 px on touch, ≥ 24 × 24 px with a pointer.
+- Hit targets ≥ 44 × 44 px on touch (≥ 56 × 56 px for primary Kiosk touch controls and ≥ 48 × 48 px minimum on large touchscreens), ≥ 24 × 24 px with a pointer.
 - Every icon-only control has an accessible name (`aria-label` / accessibility label).
 - Motion respects `prefers-reduced-motion` / Reduce Motion; durations from the tokens.
 
@@ -143,4 +143,5 @@ pulled back.
 |---|---|---|---|
 | `mobile` | 320px | 767px | Ecran Client QR (optimizat pentru smartphone la masă) |
 | `tablet` | 768px | 1024px | Ecran Ospătar (tabletă de sală) / Ecran Casă |
-| `desktop` | 1025px | — | Kitchen Display System (KDS Bucătărie) & Monitor Sală |
+| `desktop` | 1025px | 1279px | Kitchen Display System (KDS Bucătărie), tabletă mare & Monitor Sală |
+| `kiosk` | 1280px | — | Terminal Kiosk Touch mare (landscape & portrait) — layout multi-coloană, controale ≥ 56px |
