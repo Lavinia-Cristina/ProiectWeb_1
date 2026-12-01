@@ -453,4 +453,25 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     assert.equal(payOkData.payment.total_amount, 52.00);
     assert.equal(payOkData.payment.table_freed, true);
   });
+
+  it('15. Fișierele statice (.html, .css, .js) trimit Cache-Control: no-cache și modalul de alergeni din waiter.html este aliniat cu client-menu.html', async () => {
+    for (const staticPath of ['/css/theme.css', '/js/app.js', '/waiter.html', '/waiter', '/menu']) {
+      const res = await fetch(`${baseUrl}${staticPath}`);
+      assert.equal(res.status, 200, `Expected 200 for ${staticPath}`);
+      assert.equal(res.headers.get('cache-control'), 'no-cache', `Expected Cache-Control: no-cache for ${staticPath}`);
+    }
+
+    const themeCss = fs.readFileSync(path.join(__dirname, '../public/css/theme.css'), 'utf8');
+    assert.match(themeCss, /\.allergen-def-item/);
+    assert.match(themeCss, /\.allergen-def-title/);
+
+    const waiterHtml = fs.readFileSync(path.join(__dirname, '../public/waiter.html'), 'utf8');
+    assert.match(waiterHtml, /\/css\/theme\.css\?v=2/);
+    assert.match(waiterHtml, /\/js\/app\.js\?v=2/);
+    assert.match(waiterHtml, /id="waiter-modal-dish-meta"/);
+    assert.match(waiterHtml, /id="waiter-allergens-guide-modal"/);
+    assert.match(waiterHtml, /Vezi toate cele 15 grupe/);
+    assert.match(waiterHtml, /Am înțeles/);
+    assert.match(waiterHtml, /allergen-def-item/);
+  });
 });

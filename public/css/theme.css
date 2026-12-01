@@ -349,6 +349,19 @@ button, a, input, select, textarea, label, [role="button"] {
   flex-wrap: wrap;
 }
 
+.allergen-def-item {
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.allergen-def-title {
+  font-weight: 700;
+  color: var(--color-primary);
+  margin-bottom: 2px;
+}
+
 /* Stepper cantitate Extra (- 0 +) */
 .extra-stepper {
   display: inline-flex;

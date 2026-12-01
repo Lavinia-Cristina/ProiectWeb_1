@@ -342,16 +342,30 @@ function renderServerSideMenuPage(req, res) {
       .replace(/<main class="menu-content" id="dishes-container">[\s\S]*?<\/main>/, () => mainTag);
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
     res.send(html);
   } catch (err) {
-    res.sendFile(path.join(publicDir, 'client-menu.html'));
+    sendNoCacheHtml(res, 'client-menu.html');
   }
+}
+
+function sendNoCacheHtml(res, fileName) {
+  res.sendFile(path.join(publicDir, fileName), {
+    headers: { 'Cache-Control': 'no-cache' }
+  });
 }
 
 app.get('/menu', renderServerSideMenuPage);
 app.get('/client-menu.html', renderServerSideMenuPage);
 
-app.use(express.static(publicDir, { maxAge: '1h' }));
+app.use(express.static(publicDir, {
+  maxAge: '1h',
+  setHeaders(res, filePath) {
+    if (/\.(html|css|js)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+  }
+}));
 
 // Servire fișiere Note de Plată PDF generate (blocate de la indexare)
 const receiptsDir = path.join(__dirname, '../data/receipts');
@@ -1190,13 +1204,13 @@ app.get('/api/ab/results', requireAdminSession, (req, res) => {
 // ==========================================
 // 8. RUTE STATICE CONVENABILE (PATTERN-001)
 // ==========================================
-app.get('/order-status', (req, res) => res.sendFile(path.join(publicDir, 'order-status.html')));
-app.get('/waiter', (req, res) => res.sendFile(path.join(publicDir, 'waiter.html')));
-app.get('/kds', (req, res) => res.sendFile(path.join(publicDir, 'kds.html')));
-app.get('/cashier', (req, res) => res.sendFile(path.join(publicDir, 'cashier.html')));
-app.get('/monitor', (req, res) => res.sendFile(path.join(publicDir, 'monitor.html')));
-app.get('/admin', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
-app.get('/qr-tables', (req, res) => res.sendFile(path.join(publicDir, 'qr-tables.html')));
+app.get('/order-status', (req, res) => sendNoCacheHtml(res, 'order-status.html'));
+app.get('/waiter', (req, res) => sendNoCacheHtml(res, 'waiter.html'));
+app.get('/kds', (req, res) => sendNoCacheHtml(res, 'kds.html'));
+app.get('/cashier', (req, res) => sendNoCacheHtml(res, 'cashier.html'));
+app.get('/monitor', (req, res) => sendNoCacheHtml(res, 'monitor.html'));
+app.get('/admin', (req, res) => sendNoCacheHtml(res, 'admin.html'));
+app.get('/qr-tables', (req, res) => sendNoCacheHtml(res, 'qr-tables.html'));
 
 // Pornire server & sweeper expirare rezervări temporare (10 min)
 if (require.main === module) {
