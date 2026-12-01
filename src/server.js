@@ -28,6 +28,7 @@ const OfferService = require('./services/offerService');
 const compression = require('compression');
 
 const app = express();
+app.set('trust proxy', 1);
 if (fs.existsSync(path.join(__dirname, '../.env')) && typeof process.loadEnvFile === 'function') {
   try {
     process.loadEnvFile(path.join(__dirname, '../.env'));
@@ -139,18 +140,20 @@ function verifyAdminSessionCookie(req) {
   }
 }
 
-function setAdminSessionCookie(res, token) {
+function writeAdminSessionCookieHeader(res, value, maxAgeSeconds, isSecure = false) {
+  const secureFlag = isSecure ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
-    `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${Math.floor(ADMIN_SESSION_TTL_MS / 1000)}`
+    `${ADMIN_SESSION_COOKIE}=${value}; HttpOnly; SameSite=Lax${secureFlag}; Path=/; Max-Age=${maxAgeSeconds}`
   );
 }
 
-function clearAdminSessionCookie(res) {
-  res.setHeader(
-    'Set-Cookie',
-    `${ADMIN_SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`
-  );
+function setAdminSessionCookie(res, token, isSecure = false) {
+  writeAdminSessionCookieHeader(res, encodeURIComponent(token), Math.floor(ADMIN_SESSION_TTL_MS / 1000), isSecure);
+}
+
+function clearAdminSessionCookie(res, isSecure = false) {
+  writeAdminSessionCookieHeader(res, '', 0, isSecure);
 }
 
 function requireRoles(...allowedRoles) {
@@ -965,7 +968,7 @@ app.post('/api/auth/login', (req, res) => {
       return res.status(401).json({ success: false, error: 'Nume sau parolă incorectă.' });
     }
     const token = signAdminSession(user.username, user.role);
-    setAdminSessionCookie(res, token);
+    setAdminSessionCookie(res, token, Boolean(req.secure));
     res.json({ success: true, authenticated: true, username: user.username, role: user.role });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -993,7 +996,7 @@ app.post('/api/admin/login', (req, res) => {
       return res.status(403).json({ success: false, error: `Contul "${user.username}" are rolul "${user.role}" și nu are acces de Administrator.` });
     }
     const token = signAdminSession(user.username, user.role);
-    setAdminSessionCookie(res, token);
+    setAdminSessionCookie(res, token, Boolean(req.secure));
     res.json({ success: true, authenticated: true, username: user.username, role: user.role });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -1001,12 +1004,12 @@ app.post('/api/admin/login', (req, res) => {
 });
 
 app.post('/api/auth/logout', (req, res) => {
-  clearAdminSessionCookie(res);
+  clearAdminSessionCookie(res, Boolean(req.secure));
   res.json({ success: true, authenticated: false });
 });
 
 app.post('/api/admin/logout', (req, res) => {
-  clearAdminSessionCookie(res);
+  clearAdminSessionCookie(res, Boolean(req.secure));
   res.json({ success: true, authenticated: false });
 });
 
