@@ -8,5 +8,11 @@
 <!-- graffino-agentic:end -->
 
 ## Index
+- PATTERN-001 · Rutare directă pe roluri fără autentificare blocantă · superseded-by PATTERN-005
 
 ---
+
+## PATTERN-001 · Rutare directă pe roluri fără autentificare blocantă
+- **Status:** superseded-by PATTERN-005
+- **How:** Fiecare ecran funcțional este accesibil direct printr-un URL dedicat (`/menu`, `/order-status`, `/waiter`, `/kds`, `/cashier`, `/admin`, `/monitor`), fără formulare de login cu sesiuni care pot expira în timpul unei demonstrații academice.
+- **Example:** Rute statice Express (`app.use('/kds', ...)`), cu selector rapid de masă sau rol direct în interfață.

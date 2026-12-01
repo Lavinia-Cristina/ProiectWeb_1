@@ -6,17 +6,18 @@
 <!-- graffino-agentic:end -->
 
 ## Index
-- PATTERN-001 · Rutare directă pe roluri fără autentificare blocantă · candidate
+- PATTERN-005 · Acces public fără cont pentru Client și poartă RBAC pe roluri pentru personal și Admin · approved
 - PATTERN-002 · Alertă cromatică în două trepte pentru comenzi la bucătărie · candidate
 - PATTERN-003 · Flux continuu de preparare în maxim 15 minute cu auto-escaladare pe KDS · candidate
 - PATTERN-004 · Experimentare A/B deterministă cu tracking SQLite și actualizare live în Admin · candidate
 
 ---
 
-## PATTERN-001 · Rutare directă pe roluri fără autentificare blocantă
-- **Status:** candidate
-- **How:** Fiecare ecran funcțional este accesibil direct printr-un URL dedicat (`/menu`, `/order-status`, `/waiter`, `/kds`, `/cashier`, `/admin`, `/monitor`), fără formulare de login cu sesiuni care pot expira în timpul unei demonstrații academice.
-- **Example:** Rute statice Express (`app.use('/kds', ...)`), cu selector rapid de masă sau rol direct în interfață.
+## PATTERN-005 · Acces public fără cont pentru Client și poartă RBAC pe roluri pentru personal și Admin
+- **Status:** approved
+- **How:** Ecranele și API-urile pentru Client (`/menu`, `/client-menu.html`, `/order-status.html`, plasare comandă, solicitare plată la Casier) rămân accesibile direct fără autentificare. Ecranele de personal și administrare (`/waiter`, `/kds`, `/cashier`, `/monitor`, `/admin`) sunt protejate pe server prin `requireRoles(...)` cu cookie `HttpOnly` semnat HMAC (`401`/`403`) și un helper UI comun (`initRoleAuthGate`) care afișează poarta de autentificare până la verificarea rolului.
+- **Example:** `app.get('/api/admin/daily-report', requireRoles('admin'), ...)` și `initRoleAuthGate({ allowedRoles: ['admin', 'staff', 'casier'] })`.
+- **Confirmed:** 2026-12-01
 
 ## PATTERN-002 · Alertă cromatică în două trepte pentru comenzi la bucătărie
 - **Status:** candidate
