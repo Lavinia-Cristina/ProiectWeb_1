@@ -398,7 +398,7 @@
             ? `<div class="omit-tag">🚫 Fără: ${it.omitted_ingredients.map(o => escapeHtml(o.name)).join(', ')}</div>`
             : '';
           const extrasStr = (it.extras && it.extras.length > 0) 
-            ? `<div class="extras-tag">+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')}</div>` 
+            ? `<div class="extras-tag">+ ${it.extras.map(e => `${e.quantity ? `${Number(e.quantity)}x ` : ''}${escapeHtml(e.name)}`).join(', ')}</div>` 
             : '';
           return `
             <div class="order-item-line">

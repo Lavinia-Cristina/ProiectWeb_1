@@ -16,6 +16,7 @@
 - D-011 · Motor de oferte cu prioritate explicită, zile active și non-cumulare pe articol
 - D-012 · Modificatori „fără <ingredient>”, disponibilitate parțială la stoc 0 și rezervare temporară la 10 min
 - D-013 · Persistență embedded SQLite în mod WAL cu volum persistent și tranzacții locale
+- D-014 · Blocare plată și solicitare notă înainte de confirmarea KDS („gata”) și cantități independente per Extra
 
 ---
 
@@ -107,4 +108,14 @@
 - **Rejected:** Server extern PostgreSQL/MySQL în container suplimentar sau stocare în fișiere JSON fără locking tranzacțional.
 - **Evidence:** Implementat în `src/db/database.js`, configurat pentru deploy în `docker-compose.yml` (`./data:/app/data`), verificat împotriva double-booking și stoc negativ în `tests/atomicStock.test.js` și `tests/offersAndReservations.test.js`.
 - **Source:** `src/db/database.js`, `docker-compose.yml`, `REJECTED.md`
+- **Confirmed:** 2026-12-01
+
+## D-014 · Blocare plată și solicitare notă înainte de confirmarea KDS („gata”) și cantități independente per Extra
+- **Status:** approved
+- **Date:** 2026-12-01
+- **Rule:** (1) Nicio masă nu poate solicita nota de plată la Casier (`POST /api/tables/:table_number/request-bill`) și nu poate fi încasată (`processPayment` / `POST /api/payments`) cât timp are comenzi active neachitate în stare `neconfirmată`, `plasată` sau `în preparare`; toate comenzile neachitate ale mesei trebuie confirmate din KDS ca `gata` (sau `servită`), serverul returnând HTTP `409 Conflict` (`code: "KDS_NOT_READY"`) în caz contrar, iar UI-ul Casier/Client actualizându-se automat prin SSE. (2) Opțiunile Extra pot fi comandate cu cantitate independentă per linie de comandă (`{ id, quantity }`, nemultiplicată cu `item.quantity`), păstrând compatibilitatea pentru vechiul format array de string-uri `['extra_id']` și respingerea ID-urilor duplicate.
+- **Why:** Previne încasarea prematură a comenzilor neconfirmate de bucătărie și permite comandarea unui număr diferit de extra-uri față de numărul de porții (ex. 2× preparat + 1× extra).
+- **Rejected:** Încasarea înainte de confirmarea KDS „gata” și cuplarea obligatorie a cantității de Extra cu numărul de porții ale preparatului.
+- **Evidence:** Aprobat de utilizator în planul din 2026-12-01; implementat în `src/db/database.js`, `src/server.js`, `src/services/offerService.js`, `src/services/pdfService.js`, `public/cashier.html`, `public/client-menu.html`, `public/order-status.html`, `public/waiter.html`; verificat prin `tests/apiIntegration.test.js` (#5, #10, #14), `tests/atomicStock.test.js` (#6) și `tests/securityAndValidation.test.js` (#6, #12).
+- **Source:** Cerință operațională utilizator (2026-12-01) & `src/db/database.js`, `src/server.js`
 - **Confirmed:** 2026-12-01

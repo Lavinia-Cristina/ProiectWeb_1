@@ -148,6 +148,18 @@
       cursor: pointer;
       user-select: none;
     }
+    .extra-stepper-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 48px;
+      padding: 6px 8px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      font-size: 14px;
+    }
     /* Coș de comandă */
     .draft-table {
       width: 100%;
@@ -314,18 +326,18 @@
   </main>
 
   <!-- Modal Detalii Alergeni pentru Ospătar -->
-  <div class="modal-overlay" id="waiter-allergens-modal" role="dialog" aria-modal="true" aria-labelledby="waiter-modal-title">
-    <div class="modal-box">
-      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--color-border); padding-bottom:var(--space-xs);">
-        <h3 id="waiter-modal-title" style="margin:0; font-family:var(--font-heading); font-size:16px; color:var(--color-primary);">
+  <div class="modal-overlay" id="waiter-allergens-modal" role="dialog" aria-modal="true" aria-labelledby="waiter-modal-title" onclick="if (event.target === this) closeWaiterAllergensModal()">
+    <div class="modal-box" style="max-width: 560px;">
+      <div class="modal-header">
+        <h3 id="waiter-modal-title" style="margin:0; font-family:var(--font-heading); font-size:17px; color:var(--color-primary);">
           Ghid Alergeni Preparat
         </h3>
-        <button type="button" class="btn btn-secondary" style="padding:4px 8px; font-size:12px;" onclick="closeWaiterAllergensModal()" aria-label="Închide ghidul alergenilor">✕</button>
+        <button type="button" class="btn btn-secondary" style="min-height:44px; min-width:44px; padding:6px 12px; font-size:14px;" onclick="closeWaiterAllergensModal()" aria-label="Închide ghidul alergenilor">✕</button>
       </div>
-      <div id="waiter-modal-body" style="padding:var(--space-md) 0; font-size:13px; max-height:350px; overflow-y:auto; line-height:1.6;">
+      <div class="modal-body" id="waiter-modal-body" style="max-height:380px;">
       </div>
-      <div style="border-top:1px solid var(--color-border); padding-top:var(--space-xs); text-align:right;">
-        <button class="btn btn-secondary" onclick="closeWaiterAllergensModal()">Închide</button>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" style="min-height:44px;" onclick="closeWaiterAllergensModal()">Închide</button>
       </div>
     </div>
   </div>
@@ -337,6 +349,7 @@
     let tablesData = [];
     let menuData = [];
     let extrasData = [];
+    let waiterExtrasQty = {};
     let allergensGuide = [];
     let draftItems = [];
 
@@ -393,14 +406,52 @@
       const container = document.getElementById('extras-container');
       container.innerHTML = '';
       for (const ex of extrasData) {
-        const label = document.createElement('label');
-        label.className = 'extra-item-check';
-        label.innerHTML = `
-          <input type="checkbox" value="${escapeHtml(ex.id)}" data-price="${Number(ex.price)}">
-          <span>${escapeHtml(ex.name)} (+${Number(ex.price).toFixed(2)} lei)</span>
+        if (waiterExtrasQty[ex.id] === undefined) waiterExtrasQty[ex.id] = 0;
+        const unitNeed = Math.max(1, Number(ex.quantity || 1));
+        const maxQty = Math.min(50, Math.floor(Number(ex.current_stock || 0) / unitNeed));
+        const currentQty = Math.min(waiterExtrasQty[ex.id] || 0, maxQty);
+        waiterExtrasQty[ex.id] = currentQty;
+        const inStock = maxQty > 0;
+
+        const row = document.createElement('div');
+        row.className = 'extra-stepper-row';
+        if (!inStock) row.style.opacity = '0.55';
+        row.innerHTML = `
+          <div>
+            <div style="font-weight:600;">${escapeHtml(ex.name)}${!inStock ? ' <span style="color:var(--color-danger);">(Stoc epuizat)</span>' : ''}</div>
+            <div style="font-size:12px; color:var(--color-primary); font-weight:700;">+${Number(ex.price).toFixed(2)} lei / buc.</div>
+          </div>
+          <div class="extra-stepper" data-waiter-extra-id="${escapeHtml(ex.id)}">
+            <button type="button" class="extra-stepper-btn" data-extra-dec="${escapeHtml(ex.id)}" onclick="changeWaiterExtraQty('${escapeHtml(ex.id)}', -1)" aria-label="Scade ${escapeHtml(ex.name)}" ${(!inStock || currentQty <= 0) ? 'disabled' : ''}>−</button>
+            <span class="extra-stepper-val" id="waiter-extra-qty-${escapeHtml(ex.id)}">${currentQty}</span>
+            <button type="button" class="extra-stepper-btn" data-extra-inc="${escapeHtml(ex.id)}" onclick="changeWaiterExtraQty('${escapeHtml(ex.id)}', 1)" aria-label="Crește ${escapeHtml(ex.name)}" ${(!inStock || currentQty >= maxQty) ? 'disabled' : ''}>+</button>
+          </div>
         `;
-        container.appendChild(label);
+        container.appendChild(row);
       }
+    }
+
+    function changeWaiterExtraQty(extraId, delta) {
+      const ex = extrasData.find(e => e.id === extraId);
+      if (!ex) return;
+      const unitNeed = Math.max(1, Number(ex.quantity || 1));
+      const maxQty = Math.min(50, Math.floor(Number(ex.current_stock || 0) / unitNeed));
+      const next = Math.max(0, Math.min(maxQty, (waiterExtrasQty[extraId] || 0) + delta));
+      waiterExtrasQty[extraId] = next;
+
+      const valEl = document.getElementById(`waiter-extra-qty-${extraId}`);
+      if (valEl) valEl.textContent = String(next);
+      const decBtn = document.querySelector(`[data-extra-dec="${CSS.escape(extraId)}"]`);
+      const incBtn = document.querySelector(`[data-extra-inc="${CSS.escape(extraId)}"]`);
+      if (decBtn) decBtn.disabled = maxQty <= 0 || next <= 0;
+      if (incBtn) incBtn.disabled = maxQty <= 0 || next >= maxQty;
+    }
+
+    function resetWaiterExtrasQty() {
+      for (const ex of extrasData) {
+        waiterExtrasQty[ex.id] = 0;
+      }
+      renderExtrasCheckboxes(extrasData);
     }
 
     async function loadMenu() {
@@ -553,8 +604,8 @@
         if (extrasGroup) {
           if (isExtra) {
             extrasGroup.style.display = 'none';
-            // Debifează opțiunile extra pentru a preveni adăugarea extra peste extra
-            document.querySelectorAll('#extras-container input[type="checkbox"]').forEach(c => c.checked = false);
+            // Resetează opțiunile extra pentru a preveni adăugarea extra peste extra
+            resetWaiterExtrasQty();
           } else {
             extrasGroup.style.display = 'flex';
           }
@@ -606,6 +657,12 @@
       document.getElementById('waiter-allergens-modal').classList.remove('open');
     }
 
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        closeWaiterAllergensModal();
+      }
+    });
+
     function addItemToDraft() {
       const select = document.getElementById('dish-select');
       const dishId = select.value;
@@ -621,14 +678,21 @@
       }
       const qty = rawQty;
 
-      // Selectează extras bifate DOAR dacă preparatul nu este el însuși un produs extra
+      // Selectează extras cu cantitate independentă DOAR dacă preparatul nu este el însuși un produs extra
       const isExtra = dish.category === 'Diverse & Extra' || dish.id.startsWith('diverse_') || dish.id.startsWith('extra_');
       const selectedExtras = [];
       if (!isExtra) {
-        document.querySelectorAll('#extras-container input:checked').forEach(chk => {
-          const ex = extrasData.find(e => e.id === chk.value);
-          if (ex) selectedExtras.push(ex);
-        });
+        for (const ex of extrasData) {
+          const exQty = Number(waiterExtrasQty[ex.id] || 0);
+          if (exQty > 0) {
+            selectedExtras.push({
+              id: ex.id,
+              name: ex.name,
+              price: ex.price,
+              quantity: exQty
+            });
+          }
+        }
       }
 
       const selectedOmit = [];
@@ -648,9 +712,9 @@
         omit_ingredients: selectedOmit
       });
 
-      // Reset extras & omit checkboxes
-      document.querySelectorAll('#extras-container input:checked').forEach(c => c.checked = false);
-      document.querySelectorAll('#omit-container input:checked').forEach(c => c.checked = false);
+      // Reset extras steppers & omit checkboxes
+      resetWaiterExtrasQty();
+      document.querySelectorAll('#omit-container input:checked:not(:disabled)').forEach(c => c.checked = false);
       renderDraftTable();
     }
 
@@ -687,9 +751,9 @@
         let extrasNames = '';
         if (it.extras && it.extras.length > 0) {
           extrasNames = '<br><span style="font-size:11px; color:var(--color-text-muted);">' + 
-            it.extras.map(e => `+ ${escapeHtml(e.name)} (${Number(e.price).toFixed(2)} lei)`).join(', ') + '</span>';
+            it.extras.map(e => `+ ${Number(e.quantity || 1)}x ${escapeHtml(e.name)} (${(Number(e.price) * Number(e.quantity || 1)).toFixed(2)} lei)`).join(', ') + '</span>';
           for (const ex of it.extras) {
-            itemSum += ex.price * it.quantity;
+            itemSum += Number(ex.price) * Number(ex.quantity || 1);
           }
         }
         total += itemSum;
@@ -715,7 +779,7 @@
             items: draftItems.map(d => ({
               dish_id: d.dish_id,
               quantity: d.quantity,
-              extras: d.extras.map(e => e.id),
+              extras: d.extras.map(e => ({ id: e.id, quantity: Number(e.quantity || 1) })),
               omit_ingredients: (d.omit_ingredients || []).map(o => o.ingredient_id)
             }))
           })
@@ -747,7 +811,7 @@
         items: draftItems.map(d => ({
           dish_id: d.dish_id,
           quantity: d.quantity,
-          extras: d.extras.map(e => e.id),
+          extras: d.extras.map(e => ({ id: e.id, quantity: Number(e.quantity || 1) })),
           omit_ingredients: (d.omit_ingredients || []).map(o => o.ingredient_id)
         }))
       };
@@ -837,7 +901,7 @@
           const remMin = Math.max(0, Math.ceil((resv.reservation_expires_at - Date.now()) / 60000));
           const itemsText = resv.items.map(it => {
             const omitStr = (it.omitted_ingredients && it.omitted_ingredients.length > 0) ? ` (Fără: ${it.omitted_ingredients.map(o => escapeHtml(o.name)).join(', ')})` : '';
-            const exStr = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')})` : '';
+            const exStr = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => `${e.quantity ? `${Number(e.quantity)}x ` : ''}${escapeHtml(e.name)}`).join(', ')})` : '';
             return `<div>• ${Number(it.quantity)}x ${escapeHtml(it.dish_name || it.dish_id)}${omitStr}${exStr} - ${Number(it.item_price).toFixed(2)} lei</div>`;
           }).join('');
 
@@ -865,7 +929,7 @@
           const timePlaced = new Date(ord.placed_at).toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
           const itemsText = ord.items.map(it => {
             const omitStr = (it.omitted_ingredients && it.omitted_ingredients.length > 0) ? ` <span style="color:var(--color-warning); font-weight:600;">(Fără: ${it.omitted_ingredients.map(o => escapeHtml(o.name)).join(', ')})</span>` : '';
-            const exStr = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')})` : '';
+            const exStr = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => `${e.quantity ? `${Number(e.quantity)}x ` : ''}${escapeHtml(e.name)}`).join(', ')})` : '';
             const offerStr = (it.applied_offer && Number(it.discount_amount) > 0) ? ` <span style="color:var(--color-success);">[${escapeHtml(it.applied_offer.name)}: -${Number(it.discount_amount).toFixed(2)} lei]</span>` : '';
             return `<div>• ${Number(it.quantity)}x ${escapeHtml(it.dish_name || it.dish_id)}${omitStr}${exStr}${offerStr} - ${Number(it.item_price).toFixed(2)} lei</div>`;
           }).join('');

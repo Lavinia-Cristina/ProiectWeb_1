@@ -199,7 +199,7 @@ function buildHistoryCsv(exportData) {
 
   for (const ord of exportData.orders || []) {
     const itemsSummary = (ord.items || []).map(it => {
-      const ex = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => e.name).join(', ')})` : '';
+      const ex = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => `${e.quantity ? `${e.quantity}x ` : ''}${e.name}`).join(', ')})` : '';
       return `${it.quantity}x ${it.dish_name || it.dish_id}${ex}`;
     }).join(' | ');
 
@@ -442,7 +442,8 @@ app.post('/api/tables/:table_number/request-bill', (req, res) => {
     sseHub.broadcast('table:bill_requested', result);
     res.json({ success: true, ...result });
   } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
+    const status = err.code === 'KDS_NOT_READY' ? 409 : 400;
+    res.status(status).json({ success: false, error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 
@@ -599,12 +600,15 @@ app.get('/api/orders/table/:table_number', (req, res) => {
     const unpaidOrders = orders.filter(ord => ord.payment_status !== 'achitată');
     const unpaidAmount = unpaidOrders.reduce((sum, ord) => sum + ord.total_price, 0);
     const totalTableAmount = orders.reduce((sum, ord) => sum + ord.total_price, 0);
+    const hasUnreadyOrders = unpaidOrders.some(ord => ord.status === 'plasată' || ord.status === 'în preparare') || pendingReservations.length > 0;
     res.json({
       success: true,
       table_number: tableNumber,
       orders,
       pending_reservations: pendingReservations,
       unpaid_orders: unpaidOrders,
+      has_unready_orders: hasUnreadyOrders,
+      can_settle_payment: unpaidOrders.length > 0 && !hasUnreadyOrders,
       total_amount: unpaidAmount,
       total_table_amount: totalTableAmount,
       paid_online_amount: totalTableAmount - unpaidAmount,
@@ -772,7 +776,8 @@ async function handlePaymentSettlement(tableNum, paymentMethod, options = {}) {
     throw new Error(`Metodă de plată invalidă la Casier: ${paymentMethod}. Permise: Card, Numerar`);
   }
   const unpaidOrders = db.getTableUnpaidOrders(tableNum);
-  if (!unpaidOrders || unpaidOrders.length === 0) {
+  const pendingReservations = db.getTablePendingReservations(tableNum);
+  if ((!unpaidOrders || unpaidOrders.length === 0) && pendingReservations.length === 0) {
     throw new Error(`Masa ${tableNum} nu are comenzi neachitate de încasat.`);
   }
 
@@ -832,7 +837,8 @@ app.post('/api/payments', requireRoles('admin', 'staff', 'casier'), async (req, 
     const result = await handlePaymentSettlement(tableNum, payment_method, { card_last4 });
     res.status(201).json({ success: true, ...result });
   } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
+    const status = err.code === 'KDS_NOT_READY' ? 409 : 400;
+    res.status(status).json({ success: false, error: err.message, ...(err.code ? { code: err.code } : {}) });
   }
 });
 

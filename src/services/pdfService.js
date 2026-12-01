@@ -112,7 +112,7 @@ class PDFService {
 
             // Extras afișate sub preparat
             if (it.extras && it.extras.length > 0) {
-              const extrasText = it.extras.map(e => `+ ${sanitizeText(e.name)}`).join(', ');
+              const extrasText = it.extras.map(e => `+ ${e.quantity ? `${e.quantity}x ` : ''}${sanitizeText(e.name)}`).join(', ');
               doc.fontSize(7).fillColor('#555555').text(`   ${extrasText}`);
               doc.fontSize(8).fillColor('#000000');
             }

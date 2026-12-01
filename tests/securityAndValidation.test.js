@@ -162,6 +162,7 @@ describe('Security & Input Validation Tests', () => {
     assert.equal(order.total_price, 56.00);
     assert.equal(order.payment_status, 'neachitată');
 
+    db.updateOrderStatus(order.order_id, 'gata');
     const payment = db.processPayment({ table_number: 6, payment_method: 'Card' });
     assert.equal(payment.total_amount, 56.00);
     assert.equal(payment.payment_method, 'Card');
@@ -339,5 +340,47 @@ describe('Security & Input Validation Tests', () => {
     assert.throws(() => {
       db.updateTableStatus(10, 'rezervată');
     }, /comenzi active/);
+  });
+
+  it('12. Blochează processPayment/requestTableBill pentru comenzi neconfirmate/în preparare și respinge cantitățile extra invalide', () => {
+    const resvOrd = db.placeOrderAtomic({
+      table_number: 11,
+      confirm: false,
+      items: [{ dish_id: 'ciorba_burta', quantity: 1 }]
+    });
+    assert.throws(() => {
+      db.requestTableBill(11, 'Card');
+    }, /nefinalizate de bucătărie/);
+    assert.throws(() => {
+      db.processPayment({ table_number: 11, payment_method: 'Card' });
+    }, /nefinalizate de bucătărie/);
+
+    db.confirmOrderReservation(resvOrd.order_id);
+    assert.throws(() => {
+      db.processPayment({ table_number: 11, payment_method: 'Numerar' });
+    }, /nefinalizate de bucătărie/);
+
+    db.updateOrderStatus(resvOrd.order_id, 'în preparare');
+    assert.throws(() => {
+      db.processPayment({ table_number: 11, payment_method: 'Numerar' });
+    }, /nefinalizate de bucătărie/);
+
+    db.updateOrderStatus(resvOrd.order_id, 'gata');
+    const paid = db.processPayment({ table_number: 11, payment_method: 'Numerar' });
+    assert.equal(paid.table_freed, true);
+
+    assert.throws(() => {
+      db.placeOrderAtomic({
+        table_number: 11,
+        items: [{ dish_id: 'ciorba_burta', quantity: 1, extras: [{ id: 'extra_smantana', quantity: 0 }] }]
+      });
+    }, /Cantitate extra invalidă/);
+
+    assert.throws(() => {
+      db.placeOrderAtomic({
+        table_number: 11,
+        items: [{ dish_id: 'ciorba_burta', quantity: 1, extras: ['extra_smantana', { id: 'extra_smantana', quantity: 1 }] }]
+      });
+    }, /Opțiunile extra duplicate nu sunt permise/);
   });
 });

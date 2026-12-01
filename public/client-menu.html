@@ -395,48 +395,7 @@
       color: var(--color-danger);
     }
 
-    /* Modal Alergeni */
-    .modal-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.6);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 999;
-      padding: var(--space-md);
-    }
-    .modal-overlay.open {
-      display: flex;
-    }
-    .modal-box {
-      background: var(--color-surface);
-      border: 1px solid var(--color-border);
-      border-radius: var(--radius-lg);
-      max-width: 680px;
-      width: 100%;
-      max-height: 88vh;
-      box-shadow: var(--shadow-modal);
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    .modal-header {
-      padding: var(--space-md);
-      background: var(--color-surface-subtle);
-      border-bottom: 1px solid var(--color-border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .modal-body {
-      padding: var(--space-md);
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-sm);
-      font-size: 13px;
-    }
+    /* Modale partajate (.modal-overlay, .modal-box, .modal-header, .modal-body) sunt definite în /css/theme.css */
     .allergen-def-item {
       padding: var(--space-xs) var(--space-sm);
       background: var(--color-surface-subtle);
@@ -779,16 +738,19 @@
         <button class="btn btn-secondary" style="min-height:44px; padding:6px 12px; font-size:14px;" onclick="closeRequestBillModal()" aria-label="Închide">✕</button>
       </div>
       <div class="modal-body">
+        <div id="request-bill-kds-warning" style="display:none; padding:10px 12px; border-radius:var(--radius-sm); background:var(--color-surface-subtle); border:2px solid var(--color-warning); color:var(--color-warning); font-size:13px; font-weight:700;">
+          ⏳ Plata la Casier se activează automat după ce bucătăria (KDS) marchează toate comenzile mesei ca „Gata”.
+        </div>
         <div id="request-bill-items-list" style="background:var(--color-surface-subtle); border:1px solid var(--color-border); border-radius:var(--radius-sm); padding:12px; font-size:14px;"></div>
         <div style="display:flex; justify-content:space-between; font-weight:700; font-size:19px; color:var(--color-primary);">
           <span>Total de achitat la Casier (server):</span>
           <span id="request-bill-total-display">0,00 lei</span>
         </div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:6px;">
-          <button type="button" class="btn btn-primary btn-kiosk-lg" onclick="submitBillRequestToCashier('Card')">
+          <button type="button" id="btn-request-bill-card" class="btn btn-primary btn-kiosk-lg" onclick="submitBillRequestToCashier('Card')">
             💳 Card la Casier
           </button>
-          <button type="button" class="btn btn-secondary btn-kiosk-lg" onclick="submitBillRequestToCashier('Numerar')">
+          <button type="button" id="btn-request-bill-cash" class="btn btn-secondary btn-kiosk-lg" onclick="submitBillRequestToCashier('Numerar')">
             💵 Numerar la Casier
           </button>
         </div>
@@ -1214,8 +1176,10 @@
     let currentOrderingDish = null;
     let currentOrderQty = 1;
     let currentOrderHasExtras = false;
+    let selectedExtrasQty = {};
     let currentUnpaidOrders = [];
     let currentUnpaidTotal = 0;
+    let currentTableHasUnreadyOrders = false;
 
     // Test A/B (extras_upsell_v1): alocare 50/50 + preview via ?ab=A|B
     const AB_EXPERIMENT = 'extras_upsell_v1';
@@ -1321,11 +1285,12 @@
         });
       }
 
-      // Populează opțiuni extra disponibile (dacă preparatul nu este el însuși un produs extra)
+      // Populează opțiuni extra disponibile (selectoare independente - 0 +)
       const isExtraDish = dish.category === 'Diverse & Extra' || dish.id.startsWith('diverse_') || dish.id.startsWith('extra_');
       const extrasContainer = document.getElementById('order-modal-extras-list');
       const extrasHeading = document.getElementById('order-extras-heading');
       extrasContainer.innerHTML = '';
+      selectedExtrasQty = {};
       currentOrderHasExtras = !isExtraDish && Boolean(allExtrasData && allExtrasData.length > 0);
       
       if (!currentOrderHasExtras) {
@@ -1338,7 +1303,7 @@
         if (extrasHeading) {
           extrasHeading.textContent = isVariantB
             ? '★ Completează preparatul — Recomandări Extra:'
-            : 'Opțiuni Extra (consumă stoc):';
+            : 'Opțiuni Extra (cantitate independentă, consumă stoc):';
         }
 
         const orderedExtras = isVariantB
@@ -1346,20 +1311,30 @@
           : allExtrasData;
 
         orderedExtras.forEach(ex => {
+          selectedExtrasQty[ex.id] = 0;
           const isRec = isVariantB && recommendedIds.has(ex.id);
-          const inStock = Number(ex.current_stock || 0) >= Number(ex.quantity || 1);
-          const label = document.createElement('label');
-          label.className = `extra-option-card ${isRec ? 'extra-option-recommended' : ''}`;
-          if (!inStock) label.style.opacity = '0.55';
-          label.innerHTML = `
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <input type="checkbox" value="${escapeHtml(ex.id)}" data-price="${Number(ex.price)}" ${!inStock ? 'disabled' : ''} onchange="updateOrderModalTotal()" style="cursor:pointer; width:20px; height:20px;">
-              <span>${escapeHtml(ex.name)}${!inStock ? ' (Stoc epuizat)' : ''}</span>
-              ${isRec ? '<span class="extra-rec-badge">★ Recomandat</span>' : ''}
+          const unitNeed = Math.max(1, Number(ex.quantity || 1));
+          const maxQty = Math.min(50, Math.floor(Number(ex.current_stock || 0) / unitNeed));
+          const inStock = maxQty > 0;
+          const row = document.createElement('div');
+          row.className = `extra-option-card ${isRec ? 'extra-option-recommended' : ''}`;
+          row.style.cursor = 'default';
+          if (!inStock) row.style.opacity = '0.55';
+          row.innerHTML = `
+            <div style="display:flex; flex-direction:column; gap:2px;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span style="font-weight:600;">${escapeHtml(ex.name)}${!inStock ? ' (Stoc epuizat)' : ''}</span>
+                ${isRec ? '<span class="extra-rec-badge">★ Recomandat</span>' : ''}
+              </div>
+              <span style="font-weight:700; color:var(--color-primary); font-size:12px;">+${Number(ex.price).toFixed(2).replace('.', ',')} lei / buc.</span>
             </div>
-            <span style="font-weight:700; color:var(--color-primary); font-size:12px; white-space:nowrap;">+${Number(ex.price).toFixed(2).replace('.', ',')} lei</span>
+            <div class="extra-stepper" data-client-extra-id="${escapeHtml(ex.id)}">
+              <button type="button" class="extra-stepper-btn" data-client-extra-dec="${escapeHtml(ex.id)}" onclick="changeOrderExtraQty('${escapeHtml(ex.id)}', -1)" aria-label="Scade ${escapeHtml(ex.name)}" disabled>−</button>
+              <span class="extra-stepper-val" id="client-extra-qty-${escapeHtml(ex.id)}">0</span>
+              <button type="button" class="extra-stepper-btn" data-client-extra-inc="${escapeHtml(ex.id)}" onclick="changeOrderExtraQty('${escapeHtml(ex.id)}', 1)" aria-label="Crește ${escapeHtml(ex.name)}" ${!inStock ? 'disabled' : ''}>+</button>
+            </div>
           `;
-          extrasContainer.appendChild(label);
+          extrasContainer.appendChild(row);
         });
 
         trackAbEvent('view', { dish_id: dish.id, category: dish.category });
@@ -1367,6 +1342,23 @@
 
       updateOrderModalTotal();
       document.getElementById('order-customize-modal').classList.add('open');
+    }
+
+    function changeOrderExtraQty(extraId, delta) {
+      const ex = allExtrasData.find(e => e.id === extraId);
+      if (!ex) return;
+      const unitNeed = Math.max(1, Number(ex.quantity || 1));
+      const maxQty = Math.min(50, Math.floor(Number(ex.current_stock || 0) / unitNeed));
+      const next = Math.max(0, Math.min(maxQty, (selectedExtrasQty[extraId] || 0) + delta));
+      selectedExtrasQty[extraId] = next;
+
+      const valEl = document.getElementById(`client-extra-qty-${extraId}`);
+      if (valEl) valEl.textContent = String(next);
+      const decBtn = document.querySelector(`[data-client-extra-dec="${CSS.escape(extraId)}"]`);
+      const incBtn = document.querySelector(`[data-client-extra-inc="${CSS.escape(extraId)}"]`);
+      if (decBtn) decBtn.disabled = maxQty <= 0 || next <= 0;
+      if (incBtn) incBtn.disabled = maxQty <= 0 || next >= maxQty;
+      updateOrderModalTotal();
     }
 
     function closeOrderModal() {
@@ -1389,21 +1381,29 @@
       updateOrderModalTotal();
     }
 
+    function getSelectedOrderExtrasPayload() {
+      const list = [];
+      let extrasSum = 0;
+      for (const ex of allExtrasData) {
+        const q = Number(selectedExtrasQty[ex.id] || 0);
+        if (q > 0) {
+          list.push({ id: ex.id, quantity: q });
+          extrasSum += Number(ex.price || 0) * q;
+        }
+      }
+      return { list, extrasSum };
+    }
+
     let previewSeq = 0;
     async function updateOrderModalTotal() {
       if (!currentOrderingDish) return;
-      const selectedExtras = [];
-      let extrasSum = 0;
-      document.querySelectorAll('#order-modal-extras-list input:checked').forEach(chk => {
-        selectedExtras.push(chk.value);
-        extrasSum += parseFloat(chk.dataset.price || '0');
-      });
+      const { list: selectedExtras, extrasSum } = getSelectedOrderExtrasPayload();
       const selectedOmit = [];
       document.querySelectorAll('#order-modal-omit-list input:checked').forEach(chk => {
         selectedOmit.push(chk.value);
       });
 
-      const fallbackTotal = (currentOrderingDish.price + extrasSum) * currentOrderQty;
+      const fallbackTotal = (Number(currentOrderingDish.price) * currentOrderQty) + extrasSum;
       document.getElementById('order-modal-total-display').textContent = `${fallbackTotal.toFixed(2).replace('.', ',')} lei`;
 
       const seq = ++previewSeq;
@@ -1443,10 +1443,7 @@
     async function confirmAndPlaceOrder(confirmNow = true) {
       if (!currentOrderingDish) return;
 
-      const selectedExtras = [];
-      document.querySelectorAll('#order-modal-extras-list input:checked').forEach(chk => {
-        selectedExtras.push(chk.value);
-      });
+      const { list: selectedExtras } = getSelectedOrderExtrasPayload();
       const selectedOmit = [];
       document.querySelectorAll('#order-modal-omit-list input:checked').forEach(chk => {
         selectedOmit.push(chk.value);
@@ -1521,7 +1518,7 @@
             ? ` (Fără: ${it.omitted_ingredients.map(o => escapeHtml(o.name)).join(', ')})`
             : '';
           const ex = (it.extras && it.extras.length > 0)
-            ? ` (+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')})`
+            ? ` (+ ${it.extras.map(e => `${e.quantity ? `${Number(e.quantity)}x ` : ''}${escapeHtml(e.name)}`).join(', ')})`
             : '';
           return `${it.quantity}x ${escapeHtml(it.dish_name || it.dish_id)}${omit}${ex}`;
         }).join(', ');
@@ -1601,13 +1598,21 @@
         if (data.success && data.unpaid_orders && data.unpaid_orders.length > 0) {
           currentUnpaidOrders = data.unpaid_orders;
           currentUnpaidTotal = Number(data.total_amount || 0);
+          currentTableHasUnreadyOrders = Boolean(data.has_unready_orders) ||
+            currentUnpaidOrders.some(o => o.status === 'plasată' || o.status === 'în preparare') ||
+            currentPendingReservations.length > 0;
           btn.style.display = 'inline-flex';
-          btn.textContent = data.bill_requested_method
-            ? `🔔 Plată solicitată (${data.bill_requested_method}) · ${currentUnpaidTotal.toFixed(2).replace('.', ',')} lei`
-            : `💳 Solicită Plată la Casier (${currentUnpaidTotal.toFixed(2).replace('.', ',')} lei)`;
+          if (currentTableHasUnreadyOrders) {
+            btn.textContent = `⏳ În preparare · ${currentUnpaidTotal.toFixed(2).replace('.', ',')} lei (plată după KDS Gata)`;
+          } else {
+            btn.textContent = data.bill_requested_method
+              ? `🔔 Plată solicitată (${data.bill_requested_method}) · ${currentUnpaidTotal.toFixed(2).replace('.', ',')} lei`
+              : `💳 Solicită Plată la Casier (${currentUnpaidTotal.toFixed(2).replace('.', ',')} lei)`;
+          }
         } else {
           currentUnpaidOrders = [];
           currentUnpaidTotal = 0;
+          currentTableHasUnreadyOrders = false;
           btn.style.display = 'none';
         }
       } catch {}
@@ -1622,7 +1627,7 @@
       const listEl = document.getElementById('request-bill-items-list');
       listEl.innerHTML = currentUnpaidOrders.map(ord =>
         (ord.items || []).map(it => {
-          const ex = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')})` : '';
+          const ex = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => `${e.quantity ? `${Number(e.quantity)}x ` : ''}${escapeHtml(e.name)}`).join(', ')})` : '';
           return `<div style="display:flex; justify-content:space-between; padding:4px 0;">
             <span>${it.quantity}x ${escapeHtml(it.dish_name || it.dish_id)}${ex}</span>
             <strong>${Number(it.item_price).toFixed(2).replace('.', ',')} lei</strong>
@@ -1630,6 +1635,18 @@
         }).join('')
       ).join('');
       document.getElementById('request-bill-total-display').textContent = `${currentUnpaidTotal.toFixed(2).replace('.', ',')} lei`;
+      const warnEl = document.getElementById('request-bill-kds-warning');
+      const cardBtn = document.getElementById('btn-request-bill-card');
+      const cashBtn = document.getElementById('btn-request-bill-cash');
+      if (warnEl) warnEl.style.display = currentTableHasUnreadyOrders ? 'block' : 'none';
+      if (cardBtn) {
+        cardBtn.disabled = currentTableHasUnreadyOrders;
+        cardBtn.style.opacity = currentTableHasUnreadyOrders ? '0.5' : '1';
+      }
+      if (cashBtn) {
+        cashBtn.disabled = currentTableHasUnreadyOrders;
+        cashBtn.style.opacity = currentTableHasUnreadyOrders ? '0.5' : '1';
+      }
       document.getElementById('request-bill-modal').classList.add('open');
     }
 

@@ -165,6 +165,14 @@ describe('Admin Auth & History Download/Reset Tests', () => {
       })
     });
     assert.equal(ordRes.status, 201);
+    const ordData = await ordRes.json();
+
+    const readyRes = await fetch(`${baseUrl}/api/orders/${ordData.order.order_id}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: sessionCookie },
+      body: JSON.stringify({ status: 'gata' })
+    });
+    assert.equal(readyRes.status, 200);
 
     const payRes = await fetch(`${baseUrl}/api/payments`, {
       method: 'POST',

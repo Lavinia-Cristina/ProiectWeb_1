@@ -144,7 +144,21 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     assert.ok(gataData.order.ready_at > 0);
   });
 
-  it('5. POST /api/payments încasează consumul cumulativ, marchează ca Încasat și generează Nota de Plată PDF (D-007, D-009)', async () => {
+  it('5. POST /api/payments încasează consumul cumulativ, marchează ca Încasat și generează Nota de Plată PDF (D-007, D-009, D-014)', async () => {
+    // Confirmare KDS ('gata') pentru comenzile neachitate ale mesei 3 înainte de încasare
+    const t3OrdersRes = await fetch(`${baseUrl}/api/orders?table_number=3&unpaidOnly=true`, {
+      headers: { Cookie: adminCookie }
+    });
+    const t3OrdersData = await t3OrdersRes.json();
+    for (const ord of t3OrdersData.orders) {
+      const readyRes = await fetch(`${baseUrl}/api/orders/${ord.id}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ status: 'gata' })
+      });
+      assert.equal(readyRes.status, 200);
+    }
+
     // Încasare masa 3 (avea comanda de 56 lei plasată anterior)
     const payRes = await fetch(`${baseUrl}/api/payments`, {
       method: 'POST',
@@ -256,6 +270,14 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     assert.equal(ordData.order.total_price, 24.00);
     assert.equal(ordData.order.payment_status, 'neachitată');
 
+    // Bucătăria (KDS) confirmă comanda ca "gata" înainte de solicitarea notei și încasare (D-014)
+    const kdsReadyRes = await fetch(`${baseUrl}/api/orders/${ordData.order.order_id}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ status: 'gata' })
+    });
+    assert.equal(kdsReadyRes.status, 200);
+
     // Clientul solicită plata cu Cardul la Casier
     const reqBillRes = await fetch(`${baseUrl}/api/tables/7/request-bill`, {
       method: 'POST',
@@ -331,6 +353,14 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     const themeCss = fs.readFileSync(path.join(__dirname, '../public/css/theme.css'), 'utf8');
     assert.match(themeCss, /touch-action:\s*manipulation/);
     assert.match(themeCss, /min-height:\s*56px/);
+    assert.match(themeCss, /\.modal-overlay/);
+    assert.match(themeCss, /\.modal-overlay\.open/);
+    assert.match(themeCss, /\.modal-box/);
+
+    const waiterHtml = fs.readFileSync(path.join(__dirname, '../public/waiter.html'), 'utf8');
+    assert.match(waiterHtml, /id="waiter-allergens-modal"/);
+    assert.match(waiterHtml, /changeWaiterExtraQty/);
+    assert.match(clientHtml, /changeOrderExtraQty/);
   });
 
   it('13. GET /menu randat server-side include toate cele 100 de preparate și Schema.org Menu JSON-LD cu alergeni rezolvați pentru SEO/GEO', async () => {
@@ -350,5 +380,77 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     const statsData = await statsRes.json();
     assert.equal(statsData.tables_count, 12);
     assert.equal(statsData.dishes_count, 100);
+  });
+
+  it('14. Respinge cu 409 plata și solicitarea notei cât timp comanda e "plasată" sau "în preparare" și le permite după confirmarea KDS "gata" (D-014)', async () => {
+    const ordRes = await fetch(`${baseUrl}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        table_number: 8,
+        items: [{ dish_id: 'ciorba_burta', quantity: 2, extras: [{ id: 'extra_smantana', quantity: 1 }] }]
+      })
+    });
+    assert.equal(ordRes.status, 201);
+    const ordData = await ordRes.json();
+    // 2 x 24 + 1 x 4 = 52 lei (extra independent)
+    assert.equal(ordData.order.total_price, 52.00);
+
+    // 1) În stare 'plasată': request-bill -> 409, POST /api/payments -> 409
+    const billBlocked1 = await fetch(`${baseUrl}/api/tables/8/request-bill`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_method: 'Card' })
+    });
+    assert.equal(billBlocked1.status, 409);
+
+    const payBlocked1 = await fetch(`${baseUrl}/api/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ table_number: 8, payment_method: 'Card' })
+    });
+    assert.equal(payBlocked1.status, 409);
+    const payErr1 = await payBlocked1.json();
+    assert.equal(payErr1.code, 'KDS_NOT_READY');
+
+    // 2) Trecere în 'în preparare': în continuare 409
+    const prepRes = await fetch(`${baseUrl}/api/orders/${ordData.order.order_id}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ status: 'în preparare' })
+    });
+    assert.equal(prepRes.status, 200);
+
+    const payBlocked2 = await fetch(`${baseUrl}/api/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ table_number: 8, payment_method: 'Card' })
+    });
+    assert.equal(payBlocked2.status, 409);
+
+    // 3) Confirmare KDS 'gata': solicitarea notei (200) și plata (201) reușesc
+    const readyRes = await fetch(`${baseUrl}/api/orders/${ordData.order.order_id}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ status: 'gata' })
+    });
+    assert.equal(readyRes.status, 200);
+
+    const billOk = await fetch(`${baseUrl}/api/tables/8/request-bill`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_method: 'Card' })
+    });
+    assert.equal(billOk.status, 200);
+
+    const payOk = await fetch(`${baseUrl}/api/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ table_number: 8, payment_method: 'Card' })
+    });
+    assert.equal(payOk.status, 201);
+    const payOkData = await payOk.json();
+    assert.equal(payOkData.payment.total_amount, 52.00);
+    assert.equal(payOkData.payment.table_freed, true);
   });
 });

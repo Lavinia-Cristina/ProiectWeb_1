@@ -113,7 +113,7 @@ npm start                     # pornește serverul pe http://localhost:3000
 
 ### Verificări automate
 ```bash
-npm test                                    # rulează toate cele 8 suite (61 teste)
+npm test                                    # rulează toate cele 8 suite (64 teste)
 python3 docs/agents/tools/ledger-lint.py    # verifică integritatea registrelor (✓ ledger ok)
 ```
 
@@ -132,5 +132,6 @@ python3 docs/agents/tools/ledger-lint.py    # verifică integritatea registrelor
 
 ## 7. Starea Curentă a Proiectului
 
-- **Finalizat și verificat automat:** Toate cele 5 cerințe funcționale P02 + Twist P02 + Cerințe Tehnice Comune (filtre alergeni/dietă, raport zilnic, Happy Hour L–V `14:00–17:00`, disponibilitate „fără `<ingredient>`” la stoc 0, rezervare 10 min, RBAC `401`/`403` pe server, Casier exclusiv Card/Numerar + PDF, Kiosk touch, Docker + CI GitHub Actions cu **61/61 teste trecute**).
-- **Parțial / În așteptare:** Validarea demo-ului live împreună cu proprietarul localului (neefectuată până la termen, consemnată sincer în [`INTERVIEW.md`](INTERVIEW.md)) și publicarea `Live URL` la pasul de deploy (Pasul 5).
+- **Live URL:** https://meniurestaurant.onrender.com (deploy Docker pe Render)
+- **Finalizat și verificat automat:** Toate cele 5 cerințe funcționale P02 + Twist P02 + Cerințe Tehnice Comune (filtre alergeni/dietă, raport zilnic, Happy Hour L–V `14:00–17:00`, disponibilitate „fără `<ingredient>`” la stoc 0, rezervare 10 min, RBAC `401`/`403` pe server, blocare plată înainte de confirmarea KDS `gata` cu `409`, cantități independente per Extra, Casier exclusiv Card/Numerar + PDF, Kiosk touch, Docker + CI GitHub Actions cu **64/64 teste trecute**).
+- **Parțial / În așteptare:** Validarea demo-ului live împreună cu proprietarul localului (neefectuată până la termen, consemnată sincer în [`INTERVIEW.md`](INTERVIEW.md)).

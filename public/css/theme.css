@@ -284,6 +284,121 @@ button, a, input, select, textarea, label, [role="button"] {
   to { transform: translateX(0); opacity: 1; }
 }
 
+/* Modale partajate (compatibile Light/Dark și Kiosk) */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: var(--space-md);
+}
+
+[data-theme="dark"] .modal-overlay {
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.modal-overlay.open {
+  display: flex;
+}
+
+.modal-box {
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  max-width: 680px;
+  width: 100%;
+  max-height: 88vh;
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-header {
+  padding: var(--space-md);
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.modal-body {
+  padding: var(--space-md);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.modal-footer {
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-surface-subtle);
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+
+/* Stepper cantitate Extra (- 0 +) */
+.extra-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.extra-stepper-btn {
+  min-width: 44px;
+  min-height: 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  transition: background var(--transition-fast), transform 80ms ease;
+}
+
+.extra-stepper-btn:hover:not(:disabled) {
+  background: var(--color-border);
+}
+
+.extra-stepper-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.extra-stepper-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.extra-stepper-val {
+  min-width: 28px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
 /* Optimizare Kiosk Touch mare (landscape & portrait) */
 @media (min-width: 1024px), (pointer: coarse) and (min-width: 768px) {
   .top-navbar {
@@ -320,6 +435,17 @@ button, a, input, select, textarea, label, [role="button"] {
     font-size: 16px;
     padding: 16px 22px;
     max-width: 440px;
+  }
+  .extra-stepper-btn {
+    min-width: 48px;
+    min-height: 48px;
+    width: 48px;
+    height: 48px;
+    font-size: 22px;
+  }
+  .extra-stepper-val {
+    min-width: 32px;
+    font-size: 18px;
   }
 }
 

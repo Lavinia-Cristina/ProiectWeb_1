@@ -75,7 +75,7 @@ Citește sau sincronizează masa activă selectată în kiosk (`{ "table_number"
 - Cu `?staff=1`: necesită sesiune `requireStaffAccess` (`401`/`403`).
 
 ### `POST /api/tables/:table_number/request-bill` *(Public — Client)*
-Solicită nota de plată la Casier (`{ "payment_method": "Card" | "Numerar" }`, implicit `"Card"`). Emite `table:bill_requested`.
+Solicită nota de plată la Casier (`{ "payment_method": "Card" | "Numerar" }`, implicit `"Card"`). Emite `table:bill_requested`. Returnează `409 Conflict` (`code: "KDS_NOT_READY"`) dacă masa are comenzi neachitate în stare `'neconfirmată'`, `'plasată'` sau `'în preparare'`.
 
 ### `POST /api/tables/:table_number/status` *(Roluri: `admin`, `staff`, `ospatar`)*
 Actualizează starea mesei (`"liberă"`, `"ocupată"`, `"rezervată"`). Emite `table:status`.
@@ -109,6 +109,7 @@ Calculează pe server prețul, reducerile pe oferte prioritizate și totalul fă
 
 ### `POST /api/orders` *(Public — Client / Staff)*
 Plasează atomic comanda (`confirm !== false`) sau rezervă temporar stocul timp de 10 minute (`confirm: false`, status `'neconfirmată'`).
+- `item.extras` acceptă atât obiecte `{ "id": "extra_smantana", "quantity": 1 }` (cantitate absolută `1..50` per linie de comandă, nemultiplicată cu `item.quantity`), cât și formatul de compatibilitate cu string-uri `["extra_smantana"]`; ID-urile duplicate sunt respinse cu `400`.
 - Ignoră `client_supplied_price` (D-004).
 - Respinge `pay_online: true` cu `400` (D-009 — plata cu cardul se face exclusiv la Casier).
 - Respinge varianta standard cu `409` dacă un ingredient secundar (`is_removable=1`) are stoc 0 (indică varianta „fără `<ingredient>`”).
@@ -118,7 +119,7 @@ Plasează atomic comanda (`confirm !== false`) sau rezervă temporar stocul timp
 Confirmă o rezervare `'neconfirmată'` (trece în `'plasată'` și trimite la KDS via `order:new`; returnează `410 Gone` dacă a expirat TTL-ul de 10 minute) sau o anulează restaurând stocul.
 
 ### `GET /api/orders/table/:table_number` *(Public — Client la masă)*
-Returnează comenzile active, `pending_reservations`, totalurile de plată și cererea de notă pentru masa `1..12`.
+Returnează comenzile active, `pending_reservations`, `unpaid_orders`, `has_unready_orders`, `can_settle_payment`, totalurile de plată și cererea de notă pentru masa `1..12`.
 
 ### `GET /api/orders` *(Roluri: `admin`, `staff`, `ospatar`, `bucatar`, `casier`)*
 Suportă query params validați strict (`status`, `table_number`, `activeOnly`, `unpaidOnly`, `payment_status`, `payment_method`, `sort=asc|desc`, `limit=1..200`, `offset>=0`, `includeCounts=true`). Parametrii invalizi întorc `400`.
@@ -140,7 +141,7 @@ Actualizează starea comenzii:
 Returnează constant `400`: plata cu cardul se procesează exclusiv prin `/cashier`.
 
 ### `POST /api/payments` *(Roluri: `admin`, `staff`, `casier`)*
-Încasează consumația neachitată a mesei (`payment_method`: `"Card"` sau `"Numerar"`, opțional `card_last4` din 4 cifre), marchează automat `payment_status: "încasat"` / comenzi `'achitată'`, eliberează masa și generează `nota_plata_<id>.pdf`.
+Încasează consumația neachitată a mesei (`payment_method`: `"Card"` sau `"Numerar"`, opțional `card_last4` din 4 cifre), marchează automat `payment_status: "încasat"` / comenzi `'achitată'`, eliberează masa și generează `nota_plata_<id>.pdf`. Returnează `409 Conflict` (`code: "KDS_NOT_READY"`) dacă masa are comenzi neachitate încă în stare `'neconfirmată'`, `'plasată'` sau `'în preparare'` (D-014).
 
 **Request:**
 ```json

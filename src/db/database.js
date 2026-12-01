@@ -543,26 +543,64 @@ class RestaurantDB {
         requiredStock[r.ingredient_id] = (requiredStock[r.ingredient_id] || 0) + (r.quantity * qty);
       }
 
-      // Adăugare ingrediente și cost extra-uri
+      // Adăugare ingrediente și cost extra-uri (suportă atât { id, quantity } cât și legacy ['extra_id'])
       const itemExtras = [];
       let extrasTotalPerUnit = 0;
-      if (item.extras) {
+      let extrasTotalForLine = 0;
+      if (item.extras !== undefined && item.extras !== null) {
         if (!Array.isArray(item.extras)) {
           throw new Error(`Opțiunile extra pentru ${item.dish_id} trebuie să fie o listă.`);
         }
-        const uniqueExtras = new Set(item.extras);
-        if (uniqueExtras.size !== item.extras.length) {
-          throw new Error(`Opțiunile extra duplicate nu sunt permise pentru ${item.dish_id}.`);
-        }
+        const seenExtraIds = new Set();
 
-        for (const extraId of item.extras) {
+        for (const rawExtra of item.extras) {
+          let extraId;
+          let extraQty;
+          let isAbsoluteQty = false;
+
+          if (typeof rawExtra === 'string') {
+            extraId = rawExtra.trim();
+            extraQty = qty;
+          } else if (rawExtra && typeof rawExtra === 'object' && !Array.isArray(rawExtra)) {
+            if (typeof rawExtra.id !== 'string' || !rawExtra.id.trim()) {
+              throw new Error(`Opțiune extra invalidă pentru ${item.dish_id}: lipsește câmpul 'id'.`);
+            }
+            extraId = rawExtra.id.trim();
+            const parsedExtraQty = rawExtra.quantity === undefined ? 1 : rawExtra.quantity;
+            if (!Number.isInteger(parsedExtraQty) || parsedExtraQty < 1 || parsedExtraQty > 50) {
+              throw new Error(`Cantitate extra invalidă pentru "${extraId}": trebuie să fie un întreg între 1 și 50.`);
+            }
+            extraQty = parsedExtraQty;
+            isAbsoluteQty = true;
+          } else {
+            throw new Error(`Format opțiune extra invalid pentru ${item.dish_id}.`);
+          }
+
+          if (!extraId) {
+            throw new Error(`Identificator opțiune extra invalid pentru ${item.dish_id}.`);
+          }
+          if (seenExtraIds.has(extraId)) {
+            throw new Error(`Opțiunile extra duplicate nu sunt permise pentru ${item.dish_id}.`);
+          }
+          seenExtraIds.add(extraId);
+
           const extra = getExtra.get(extraId);
           if (!extra) {
             throw new Error(`Opțiunea extra ${extraId} nu există.`);
           }
-          itemExtras.push({ id: extra.id, name: extra.name, price: extra.price });
-          extrasTotalPerUnit += extra.price;
-          requiredStock[extra.ingredient_id] = (requiredStock[extra.ingredient_id] || 0) + (extra.quantity * qty);
+
+          const lineExtraSubtotal = Math.round((Number(extra.price) * extraQty + Number.EPSILON) * 100) / 100;
+          itemExtras.push({
+            id: extra.id,
+            name: extra.name,
+            price: extra.price,
+            quantity: extraQty
+          });
+          extrasTotalForLine = Math.round((extrasTotalForLine + lineExtraSubtotal + Number.EPSILON) * 100) / 100;
+          if (!isAbsoluteQty) {
+            extrasTotalPerUnit = Math.round((extrasTotalPerUnit + Number(extra.price) + Number.EPSILON) * 100) / 100;
+          }
+          requiredStock[extra.ingredient_id] = (requiredStock[extra.ingredient_id] || 0) + (extra.quantity * extraQty);
         }
       }
 
@@ -571,6 +609,7 @@ class RestaurantDB {
         quantity: qty,
         extras: itemExtras,
         extrasTotalPerUnit,
+        extrasTotal: extrasTotalForLine,
         omitted_ingredients: omittedIngredients
       });
     }
@@ -1032,6 +1071,7 @@ class RestaurantDB {
 
   /**
    * Înregistrează solicitarea clientului de a achita nota la Casier (Card sau Numerar).
+   * Blochează solicitarea cât timp există comenzi neconfirmate de bucătărie (D-014).
    */
   requestTableBill(tableNumber, paymentMethod = 'Card') {
     if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 12) {
@@ -1041,15 +1081,8 @@ class RestaurantDB {
       throw new Error(`Metodă de plată solicitată invalidă: ${paymentMethod}. Permise: Card, Numerar`);
     }
 
-    const unpaid = this.db.prepare(`
-      SELECT COUNT(*) AS cnt
-      FROM orders
-      WHERE table_number = ? AND status IN ('plasată', 'în preparare', 'gata', 'servită') AND payment_status != 'achitată'
-    `).get(tableNumber);
-
-    if (!unpaid || unpaid.cnt === 0) {
-      throw new Error(`Masa ${tableNumber} nu are comenzi neachitate pentru care să solicitați nota de plată.`);
-    }
+    this.expireStaleReservations();
+    this._assertTableReadyForPaymentOrBill(tableNumber, 'solicitarea notei de plată la Casier');
 
     const now = Date.now();
     this.db.prepare(`
@@ -1371,7 +1404,37 @@ class RestaurantDB {
   }
 
   /**
-   * Înregistrează plata cumulată a consumației neachitate pe masă (D-008).
+   * Verifică dacă o masă are comenzi active neachitate și dacă toate au fost confirmate din KDS ('gata' sau 'servită').
+   * Blochează solicitarea notei și încasarea când există comenzi în 'neconfirmată', 'plasată' sau 'în preparare'.
+   */
+  _assertTableReadyForPaymentOrBill(tableNumber, actionLabel = 'încasare') {
+    const unpaidOrders = this.db.prepare(`
+      SELECT id, status, total_price
+      FROM orders
+      WHERE table_number = ?
+        AND status IN ('neconfirmată', 'plasată', 'în preparare', 'gata', 'servită')
+        AND payment_status != 'achitată'
+    `).all(tableNumber);
+
+    if (unpaidOrders.length === 0) {
+      throw new Error(`Masa ${tableNumber} nu are nicio consumație neachitată pentru ${actionLabel}.`);
+    }
+
+    const blockingOrders = unpaidOrders.filter(o => ['neconfirmată', 'plasată', 'în preparare'].includes(o.status));
+    if (blockingOrders.length > 0) {
+      const states = [...new Set(blockingOrders.map(o => o.status))].join(', ');
+      const err = new Error(
+        `Masa ${tableNumber} are ${blockingOrders.length} comenzi încă nefinalizate de bucătărie (${states}). Toate comenzile neachitate trebuie confirmate din KDS ca "gata" (sau "servită") înainte de ${actionLabel}.`
+      );
+      err.code = 'KDS_NOT_READY';
+      throw err;
+    }
+
+    return unpaidOrders;
+  }
+
+  /**
+   * Înregistrează plata cumulată a consumației neachitate pe masă (D-008, D-014).
    * - Card / Numerar (Casier): marchează comenzile neachitate (și eventualele comenzi online servite) ca 'achitată' și eliberează masa ('liberă').
    * - Online (Meniu / QR): marchează comenzile neachitate cu payment_status='achitată' și păstrează masa 'ocupată' dacă mai sunt comenzi nefinalizate la bucătărie/ospătar.
    */
@@ -1382,15 +1445,9 @@ class RestaurantDB {
 
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const unpaidOrders = this.db.prepare(`
-        SELECT id, status, total_price 
-        FROM orders 
-        WHERE table_number = ? AND status IN ('plasată', 'în preparare', 'gata', 'servită') AND payment_status != 'achitată'
-      `).all(table_number);
-
-      if (unpaidOrders.length === 0) {
-        throw new Error(`Masa ${table_number} nu are nicio consumație neachitată de încasat.`);
-      }
+      const now = Date.now();
+      this._expireStaleReservationsInTx(now);
+      const unpaidOrders = this._assertTableReadyForPaymentOrBill(table_number, 'încasare');
 
       let totalAmount = 0;
       const orderIds = [];
@@ -1400,7 +1457,6 @@ class RestaurantDB {
       }
 
       const paymentId = `pay-${crypto.randomUUID()}`;
-      const now = Date.now();
 
       // Inserare plată
       this.db.prepare(`

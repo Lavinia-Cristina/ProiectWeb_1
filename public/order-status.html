@@ -271,12 +271,15 @@
           <div style="font-size:13px; color:var(--color-text-muted); margin-bottom:10px;">
             Plata cu cardul sau numerar se realizează prin <strong>Casier</strong>. După emiterea Notei de Plată, comanda este marcată ca <strong>Încasat</strong>.
           </div>
+          <div id="status-kds-wait-notice" style="display:none; padding:10px 12px; margin-bottom:10px; border-radius:var(--radius-sm); background:var(--color-surface-subtle); border:1px solid var(--color-warning); font-size:13px; font-weight:700; color:var(--color-warning);">
+            ⏳ Solicitarea notei și plata la Casier se activează automat după ce bucătăria (KDS) marchează toate comenzile ca „Gata”.
+          </div>
           <div id="status-bill-requested-notice" style="display:none; padding:10px 12px; margin-bottom:10px; border-radius:var(--radius-sm); background:var(--color-surface-subtle); border:1px solid var(--color-primary); font-size:14px; font-weight:700; color:var(--color-primary);"></div>
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-            <button type="button" class="btn btn-primary" style="min-height:56px; font-size:15px;" onclick="requestStatusBillAtCashier('Card')">
+            <button type="button" id="btn-status-request-card" class="btn btn-primary" style="min-height:56px; font-size:15px;" onclick="requestStatusBillAtCashier('Card')">
               💳 Plată Card la Casier
             </button>
-            <button type="button" class="btn btn-secondary" style="min-height:56px; font-size:15px;" onclick="requestStatusBillAtCashier('Numerar')">
+            <button type="button" id="btn-status-request-cash" class="btn btn-secondary" style="min-height:56px; font-size:15px;" onclick="requestStatusBillAtCashier('Numerar')">
               💵 Plată Numerar
             </button>
           </div>
@@ -442,7 +445,7 @@
           for (const it of ord.items) {
             const row = document.createElement('div');
             row.className = 'item-row';
-            const extrasStr = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => escapeHtml(e.name)).join(', ')})` : '';
+            const extrasStr = (it.extras && it.extras.length > 0) ? ` (+ ${it.extras.map(e => `${e.quantity ? `${Number(e.quantity)}x ` : ''}${escapeHtml(e.name)}`).join(', ')})` : '';
             const paidTag = isPaid ? ' <span style="font-size:11px; color:var(--color-success); font-weight:700;">[Încasat]</span>' : '';
             row.innerHTML = `
               <span>${it.quantity}x ${escapeHtml(it.dish_name || it.dish_id)}${extrasStr}${paidTag}</span>
@@ -461,7 +464,23 @@
         }
 
         const hasUnpaid = data.unpaid_orders && data.unpaid_orders.length > 0;
+        const hasUnready = Boolean(data.has_unready_orders) ||
+          (data.unpaid_orders || []).some(o => o.status === 'plasată' || o.status === 'în preparare') ||
+          ((data.pending_reservations || []).length > 0);
+        const kdsWaitNotice = document.getElementById('status-kds-wait-notice');
+        const btnCardReq = document.getElementById('btn-status-request-card');
+        const btnCashReq = document.getElementById('btn-status-request-cash');
+
         payCashierSection.style.display = hasUnpaid ? 'block' : 'none';
+        if (kdsWaitNotice) kdsWaitNotice.style.display = (hasUnpaid && hasUnready) ? 'block' : 'none';
+        if (btnCardReq) {
+          btnCardReq.disabled = hasUnready;
+          btnCardReq.style.opacity = hasUnready ? '0.5' : '1';
+        }
+        if (btnCashReq) {
+          btnCashReq.disabled = hasUnready;
+          btnCashReq.style.opacity = hasUnready ? '0.5' : '1';
+        }
         if (hasUnpaid && data.bill_requested_method) {
           billReqNotice.style.display = 'block';
           billReqNotice.textContent = `🔔 Plată solicitată la Casier: ${data.bill_requested_method}. Nota va fi marcată ca Încasat după emitere.`;

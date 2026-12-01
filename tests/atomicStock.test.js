@@ -175,4 +175,68 @@ describe('Database & Tranzacționalitate ACID (D-004, D-006, Anti Double-Booking
     const burta = menu.find(d => d.id === 'ciorba_burta');
     assert.equal(burta.is_available, true);
   });
+
+  it('6. Cantitate independentă per Extra ({ id, quantity }): 2x preparat + 1x extra calculează totalul corect și scade exact 1 unitate extra din stoc', () => {
+    const stockBefore = dbWrapper.getStockMap();
+    const initialBurta = stockBefore['burta_vita'];
+    const initialSmantana = stockBefore['smantana'];
+    const initialPaine = stockBefore['paine'];
+
+    // 2 x Ciorbă de burtă (24 LEI) + 1 x Smântână extra (4 LEI) => 48 + 4 = 52 LEI
+    // Consum stoc: 2 burtă, 2 pâine, 2 (rețetă) + 1 (extra) = 3 smântână (NU 4!)
+    const ord1 = dbWrapper.placeOrderAtomic({
+      table_number: 5,
+      items: [
+        {
+          dish_id: 'ciorba_burta',
+          quantity: 2,
+          extras: [{ id: 'extra_smantana', quantity: 1 }]
+        }
+      ]
+    });
+
+    assert.equal(ord1.total_price, 52.00);
+    assert.equal(ord1.items[0].extras[0].quantity, 1);
+
+    const stockMid = dbWrapper.getStockMap();
+    assert.equal(stockMid['burta_vita'], initialBurta - 2);
+    assert.equal(stockMid['paine'], initialPaine - 2);
+    assert.equal(stockMid['smantana'], initialSmantana - 3);
+
+    // 2 x Ciorbă de burtă (24 LEI) + 3 x Smântână extra (4 LEI) => 48 + 12 = 60 LEI
+    // Consum suplimentar smântână: 2 (rețetă) + 3 (extra) = 5
+    const ord2 = dbWrapper.placeOrderAtomic({
+      table_number: 6,
+      items: [
+        {
+          dish_id: 'ciorba_burta',
+          quantity: 2,
+          extras: [{ id: 'extra_smantana', quantity: 3 }]
+        }
+      ]
+    });
+
+    assert.equal(ord2.total_price, 60.00);
+    assert.equal(ord2.items[0].extras[0].quantity, 3);
+
+    const stockAfter = dbWrapper.getStockMap();
+    assert.equal(stockAfter['smantana'], initialSmantana - 8);
+
+    // Respinge ID-urile duplicate în format obiect
+    assert.throws(() => {
+      dbWrapper.placeOrderAtomic({
+        table_number: 7,
+        items: [
+          {
+            dish_id: 'ciorba_burta',
+            quantity: 1,
+            extras: [
+              { id: 'extra_smantana', quantity: 1 },
+              { id: 'extra_smantana', quantity: 2 }
+            ]
+          }
+        ]
+      });
+    }, /Opțiunile extra duplicate nu sunt permise/);
+  });
 });

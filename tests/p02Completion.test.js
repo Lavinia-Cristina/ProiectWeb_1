@@ -165,34 +165,46 @@ describe('Pasul 2 P02 & Cerințe Comune: Filtre Dietă, Raport Zilnic, Zile Happ
     });
     assert.equal(badDate.status, 400);
 
-    // Plasăm 2 comenzi (una încasată Card, una Numerar) și scădem un ingredient sub pragul minim
-    await fetch(`${baseUrl}/api/orders`, {
+    // Plasăm 2 comenzi (una încasată Card, una Numerar), le confirmăm în KDS ('gata') și scădem un ingredient sub pragul minim
+    const ord1Data = await (await fetch(`${baseUrl}/api/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         table_number: 1,
         items: [{ dish_id: 'ciorba_burta', quantity: 2 }]
       })
+    })).json();
+    await fetch(`${baseUrl}/api/orders/${ord1Data.order.order_id}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: staffCookie },
+      body: JSON.stringify({ status: 'gata' })
     });
-    await fetch(`${baseUrl}/api/payments`, {
+    const pay1Res = await fetch(`${baseUrl}/api/payments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: staffCookie },
       body: JSON.stringify({ table_number: 1, payment_method: 'Card' })
     });
+    assert.equal(pay1Res.status, 201);
 
-    await fetch(`${baseUrl}/api/orders`, {
+    const ord2Data = await (await fetch(`${baseUrl}/api/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         table_number: 2,
         items: [{ dish_id: 'papanasi', quantity: 1 }]
       })
+    })).json();
+    await fetch(`${baseUrl}/api/orders/${ord2Data.order.order_id}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: staffCookie },
+      body: JSON.stringify({ status: 'gata' })
     });
-    await fetch(`${baseUrl}/api/payments`, {
+    const pay2Res = await fetch(`${baseUrl}/api/payments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: staffCookie },
       body: JSON.stringify({ table_number: 2, payment_method: 'Numerar' })
     });
+    assert.equal(pay2Res.status, 201);
 
     // Scădem 'burta_vita' sub min_threshold (10)
     db.db.prepare("UPDATE ingredients SET current_stock = 4 WHERE id = 'burta_vita'").run();
@@ -359,12 +371,13 @@ describe('Pasul 2 P02 & Cerințe Comune: Filtre Dietă, Raport Zilnic, Zile Happ
     assert.equal(cliOrder.status, 201);
     const cliOrderData = await cliOrder.json();
 
-    const reqBill = await fetch(`${baseUrl}/api/tables/5/request-bill`, {
+    // Înainte de confirmarea KDS ('gata'), solicitarea notei returnează 409 Conflict
+    const reqBillEarly = await fetch(`${baseUrl}/api/tables/5/request-bill`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ payment_method: 'Card' })
     });
-    assert.equal(reqBill.status, 200);
+    assert.equal(reqBillEarly.status, 409);
 
     // 5.2 Rute personal / admin fără cookie -> 401
     assert.equal((await fetch(`${baseUrl}/api/orders`)).status, 401);
@@ -441,7 +454,7 @@ describe('Pasul 2 P02 & Cerințe Comune: Filtre Dietă, Raport Zilnic, Zile Happ
     });
     assert.equal(bucPayForbidden.status, 403);
 
-    // Login ca 'casier_1' -> primește 403 la KDS status / admin, dar 201 la încasare Card
+    // Login ca 'casier_1' -> primește 403 la KDS status / admin, 409 cât timp comanda e în preparare, apoi 201 după ce bucatar_1 marchează 'gata'
     const casLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -456,6 +469,27 @@ describe('Pasul 2 P02 & Cerințe Comune: Filtre Dietă, Raport Zilnic, Zile Happ
       body: JSON.stringify({ status: 'gata' })
     });
     assert.equal(casKdsForbidden.status, 403);
+
+    const casPayEarly = await fetch(`${baseUrl}/api/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: casCookie },
+      body: JSON.stringify({ table_number: 5, payment_method: 'Card' })
+    });
+    assert.equal(casPayEarly.status, 409);
+
+    const bucReady = await fetch(`${baseUrl}/api/orders/${cliOrderData.order.order_id}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bucCookie },
+      body: JSON.stringify({ status: 'gata' })
+    });
+    assert.equal(bucReady.status, 200);
+
+    const reqBillAfterReady = await fetch(`${baseUrl}/api/tables/5/request-bill`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_method: 'Card' })
+    });
+    assert.equal(reqBillAfterReady.status, 200);
 
     const casPayOk = await fetch(`${baseUrl}/api/payments`, {
       method: 'POST',

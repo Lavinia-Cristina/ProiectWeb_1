@@ -92,15 +92,18 @@ class OfferService {
    * @param {{ id: string, name?: string, category: string, price: number }} params.dish
    * @param {number} params.quantity
    * @param {number} [params.extrasTotalPerUnit=0]
+   * @param {number|null} [params.extrasTotal=null]
    * @param {Array<object>} [params.offers=[]]
    * @param {Date} [params.now=new Date()]
    */
-  static evaluateItemOffer({ dish, quantity, extrasTotalPerUnit = 0, offers = [], now = new Date() }) {
+  static evaluateItemOffer({ dish, quantity, extrasTotalPerUnit = 0, extrasTotal = null, offers = [], now = new Date() }) {
     const evalDate = now instanceof Date ? now : new Date(now);
     const hour = evalDate.getHours();
     const dayOfWeek = evalDate.getDay();
     const dishBaseSubtotal = round2(Number(dish.price) * quantity);
-    const extrasSubtotal = round2(Number(extrasTotalPerUnit) * quantity);
+    const extrasSubtotal = extrasTotal !== null && extrasTotal !== undefined
+      ? round2(Number(extrasTotal))
+      : round2(Number(extrasTotalPerUnit) * quantity);
     const baseSubtotal = round2(dishBaseSubtotal + extrasSubtotal);
 
     const eligible = [];
@@ -156,6 +159,7 @@ class OfferService {
         dish: item.dish,
         quantity: item.quantity,
         extrasTotalPerUnit: item.extrasTotalPerUnit || 0,
+        extrasTotal: item.extrasTotal,
         offers,
         now
       });

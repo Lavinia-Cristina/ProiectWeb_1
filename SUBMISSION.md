@@ -2,9 +2,8 @@
 
 - **Proiect:** ProiectWeb_1 — Restaurant Kon Tiki (12 mese)
 - **Temă:** P02 — Meniu Digital + Comenzi cu Stoc pe Ingrediente
-- **Repository:** `Lavinia-Cristina/ProiectWeb_1` (branch `main`)
+- **Repository:** [`Lavinia-Cristina/ProiectWeb_1`](https://github.com/Lavinia-Cristina/ProiectWeb_1) (branch `main`)
 - **Live URL:** https://meniurestaurant.onrender.com
-- **Repo:** https://github.com/Lavinia-Cristina/ProiectWeb_1
 - **Conturi de test:** `admin` / `admindemo` · `staff` / `staffdemo`
 - **Rulare locală:** `docker compose up` (vezi `README.md`)
 - **Comanda de teste:** `npm test`
@@ -18,11 +17,11 @@ Aplicația acoperă integral fluxul operațional al unui restaurant cu **12 mese
 
 | Element evaluat | Status | Observație sinceră |
 |---|---|---|
-| Specificație P02 & Cerințe Tehnice Comune | **COMPLET** | Verificat prin 8 suite / **61 teste automate** (`pass 61, fail 0, skipped 0`) |
+| Specificație P02 & Cerințe Tehnice Comune | **COMPLET** | Verificat prin 8 suite / **64 teste automate** (`pass 64, fail 0, skipped 0`) |
 | Twist P02 (Oferte, „Fără” la stoc 0, Rezervare 10m) | **COMPLET** | Verificat unitar și API în `tests/offersAndReservations.test.js` & `tests/p02Completion.test.js` |
 | Interviu de domeniu (`INTERVIEW.md`) | **COMPLET (cu notă onestă)** | Restaurant Kon Tiki, Ospătar de tură (anonimizat), ~18 nov 2026; precizat că localul nu are Happy Hour |
 | Validare demo live cu proprietarul | **PARTIAL** | Demo-ul live cu proprietarul nu a fost efectuat încă până la termen (consemnat în `INTERVIEW.md`) |
-| Deploy producție & Live URL | **ÎN AȘTEPTARE (Pasul 5)** | `Dockerfile` și `docker-compose.yml` pregătite; URL-ul public se va completa după deploy |
+| Deploy producție & Live URL | **COMPLET** | Publicat cu Docker pe Render: https://meniurestaurant.onrender.com |
 
 ---
 
@@ -58,7 +57,7 @@ Aplicația acoperă integral fluxul operațional al unui restaurant cu **12 mese
 
 ## 3. Registre Agentice & Documentație de Referință
 
-- **Decizii aprobate (9):** [`docs/agents/DECISIONS.md`](docs/agents/DECISIONS.md) (`D-001`, `D-002`, `D-004`, `D-007`, `D-009`, `D-010`, `D-011`, `D-012`, `D-013`) + decizii înlocuite în [`docs/agents/DECISIONS-SUPERSEDED.md`](docs/agents/DECISIONS-SUPERSEDED.md)
+- **Decizii aprobate (10):** [`docs/agents/DECISIONS.md`](docs/agents/DECISIONS.md) (`D-001`, `D-002`, `D-004`, `D-007`, `D-009`, `D-010`, `D-011`, `D-012`, `D-013`, `D-014`) + decizii înlocuite în [`docs/agents/DECISIONS-SUPERSEDED.md`](docs/agents/DECISIONS-SUPERSEDED.md)
 - **Contract API:** [`docs/agents/CONTRACTS.md`](docs/agents/CONTRACTS.md) (`C-001`) și [`API.md`](API.md)
 - **Tipare & Arhitectură:** [`docs/agents/PATTERNS.md`](docs/agents/PATTERNS.md), [`docs/agents/ARCHITECTURE.md`](docs/agents/ARCHITECTURE.md)
 - **Întrebări & Propuneri Respinse:** [`docs/agents/OPEN-QUESTIONS.md`](docs/agents/OPEN-QUESTIONS.md) (`Q-001`..`Q-009`), [`docs/agents/REJECTED.md`](docs/agents/REJECTED.md)
@@ -69,7 +68,7 @@ Aplicația acoperă integral fluxul operațional al unui restaurant cu **12 mese
 
 ## 4. Rezultate Verificare Pre-Predare
 
-- **`npm test`:** `tests 61, suites 8, pass 61, fail 0, cancelled 0, skipped 0`
+- **`npm test`:** `tests 64, suites 8, pass 64, fail 0, cancelled 0, skipped 0`
 - **`python3 docs/agents/tools/ledger-lint.py`:** `✓ ledger ok`
 - **CI GitHub Actions:** `.github/workflows/ci.yml` (`node:24`, rulează `npm test` și `ledger-lint.py`)
 
