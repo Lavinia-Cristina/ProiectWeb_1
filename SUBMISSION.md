@@ -3,7 +3,11 @@
 - **Proiect:** ProiectWeb_1 — Restaurant Kon Tiki (12 mese)
 - **Temă:** P02 — Meniu Digital + Comenzi cu Stoc pe Ingrediente
 - **Repository:** `Lavinia-Cristina/ProiectWeb_1` (branch `main`)
-- **Live URL:** `[în așteptare — se completează imediat după deploy (Pasul 5)]`
+- **Live URL:** https://meniurestaurant.onrender.com
+- **Repo:** https://github.com/Lavinia-Cristina/ProiectWeb_1
+- **Conturi de test:** `admin` / `admindemo` · `staff` / `staffdemo`
+- **Rulare locală:** `docker compose up` (vezi `README.md`)
+- **Comanda de teste:** `npm test`
 - **Data actualizării:** 2026-12-01
 
 ---
@@ -68,3 +72,11 @@ Aplicația acoperă integral fluxul operațional al unui restaurant cu **12 mese
 - **`npm test`:** `tests 61, suites 8, pass 61, fail 0, cancelled 0, skipped 0`
 - **`python3 docs/agents/tools/ledger-lint.py`:** `✓ ledger ok`
 - **CI GitHub Actions:** `.github/workflows/ci.yml` (`node:24`, rulează `npm test` și `ledger-lint.py`)
+
+
+## Ce nu am terminat și de ce
+- Validarea demo-ului live împreună cu proprietarul localului (marcat `PARTIAL`): termenul predării nu a permis o nouă vizită la local după deploy; aplicația este pregătită pe URL-ul live pentru demo.
+## Cum verifici twist-ul în 2 minute
+1. Deschide `https://meniurestaurant.onrender.com/menu?masa=1` și adaugă în coș 3× *Bere Ursus* (în intervalul L–V 14:00–17:00 se aplică automat Happy Hour `-20%` cu prioritate `100` în loc de `2+1`, fără cumulare; în afara intervalului se aplică `2+1`).
+2. În modalul de comandă bifează un modificator „fără” (ex. *fără smântână* la *Ciorbă de burtă*) și alege plasare cu rezervare temporară (`10 min`) sau confirmare directă.
+3. Autentifică-te pe `/kds` cu `staff` / `staffdemo` și verifică apariția instantanee prin SSE; pe `/admin` (`admin` / `admindemo`) epuizează un ingredient secundar și observă că preparatul rămâne disponibil exclusiv în varianta „fără”.
