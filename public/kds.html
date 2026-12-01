@@ -19,7 +19,7 @@
     }
     .kds-viewport {
       width: 100%;
-      max-width: 1300px;
+      max-width: 1560px;
       background: var(--color-surface);
       border: 1px solid var(--color-border);
       border-radius: var(--radius-lg);
@@ -201,7 +201,7 @@
 <body>
 
   <!-- Top Bar Navigatie -->
-  <nav class="top-navbar" aria-label="Navigare principală" style="max-width: 1300px; border-radius: var(--radius-md) var(--radius-md) 0 0; margin-bottom: 10px;">
+  <nav class="top-navbar" aria-label="Navigare principală" style="max-width: 1560px; border-radius: var(--radius-md) var(--radius-md) 0 0; margin-bottom: 10px;">
     <div style="display:flex; align-items:center; gap:var(--space-md);">
       <a href="/" class="brand-title">🍲 Restaurant Kon Tiki</a>
       <span class="badge badge-info">Kitchen Display</span>
@@ -416,16 +416,16 @@
         const safeOrdId = escapeHtml(ord.id);
         if (ord.status === 'plasată') {
           actionButtons = `
-            <button class="btn btn-secondary" style="flex:1;" onclick="updateKdsStatus('${safeOrdId}', 'în preparare')">
+            <button class="btn btn-secondary" style="flex:1; min-height:56px; font-size:15px;" onclick="updateKdsStatus('${safeOrdId}', 'în preparare')">
               👨‍🍳 Începe Prepararea
             </button>
-            <button class="btn btn-success" style="flex:1;" onclick="updateKdsStatus('${safeOrdId}', 'gata')">
+            <button class="btn btn-success" style="flex:1; min-height:56px; font-size:15px;" onclick="updateKdsStatus('${safeOrdId}', 'gata')">
               ✓ Gata Direct
             </button>
           `;
         } else if (ord.status === 'în preparare') {
           actionButtons = `
-            <button class="btn btn-success" style="flex:1; padding: 12px;" onclick="updateKdsStatus('${safeOrdId}', 'gata')">
+            <button class="btn btn-success" style="flex:1; min-height:56px; font-size:16px; padding: 14px;" onclick="updateKdsStatus('${safeOrdId}', 'gata')">
               ✓ Gata de Servire (Trimite Ospătar)
             </button>
           `;
@@ -443,7 +443,7 @@
             <div class="card-body">
               <div style="font-size:12px; color:var(--color-text-muted); margin-bottom:4px; display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
                 <span>Comandă #${escapeHtml(ord.id.slice(-6))} · Stare: <strong>${escapeHtml(ord.status)}</strong></span>
-                ${ord.payment_status === 'achitată' ? '<span class="badge badge-success">💳 Achitată Online</span>' : ''}
+                ${ord.payment_status === 'achitată' ? '<span class="badge badge-success">✓ Încasat</span>' : ''}
               </div>
               ${itemsHtml}
             </div>

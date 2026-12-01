@@ -11,9 +11,9 @@
   <link rel="stylesheet" href="/css/theme.css">
   <style>
     .waiter-container {
-      max-width: 1200px;
+      max-width: 1480px;
       margin: 0 auto;
-      padding: var(--space-md);
+      padding: var(--space-lg);
       display: flex;
       flex-direction: column;
       gap: var(--space-md);
@@ -38,20 +38,23 @@
     }
     .tables-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
-      gap: var(--space-xs);
+      grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
+      gap: var(--space-sm);
     }
     .table-btn {
       background: var(--color-surface-subtle);
       border: 2px solid var(--color-border);
       border-radius: var(--radius-md);
-      padding: var(--space-sm) var(--space-xs);
+      min-height: 70px;
+      padding: var(--space-sm);
       cursor: pointer;
       text-align: center;
+      user-select: none;
       transition: all var(--transition-fast);
       display: flex;
       flex-direction: column;
       align-items: center;
+      justify-content: center;
       gap: 4px;
     }
     .table-btn.active {
@@ -116,12 +119,13 @@
       color: var(--color-text);
     }
     .form-select, .form-input {
-      padding: 10px 12px;
+      min-height: 50px;
+      padding: 12px 14px;
       border-radius: var(--radius-md);
       border: 1px solid var(--color-border);
       background: var(--color-surface);
       color: var(--color-text);
-      font-size: 14px;
+      font-size: 15px;
       font-family: inherit;
     }
     /* Selector Extras */
@@ -137,9 +141,12 @@
     .extra-item-check {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-size: 13px;
+      gap: 10px;
+      min-height: 46px;
+      padding: 6px 8px;
+      font-size: 14px;
       cursor: pointer;
+      user-select: none;
     }
     /* Coș de comandă */
     .draft-table {
@@ -853,7 +860,7 @@
           }
 
           const paidOnlineBadge = ord.payment_status === 'achitată'
-            ? `<span class="badge badge-success">💳 Achitată Online</span>`
+            ? `<span class="badge badge-success">✓ Încasat</span>`
             : '';
 
           card.innerHTML = `

@@ -7,7 +7,7 @@
  * - D-002: SSE pentru actualizări în timp real fără polling
  * - D-004: Calcul autoritar al prețurilor pe server și protecție anti-fraudă
  * - D-005 (înlocuit de D-007): Generare server-side QR codes și Note de Plată PDF
- * - D-006 (înlocuit de D-008): Consum cumulativ pe masă cu plată la casier sau online din meniu/QR și Notă de Plată PDF
+ * - D-006, D-008 (înlocuite de D-009): Plată cu cardul și numerar exclusiv prin Casier, marcare automată Încasat la generarea Notei de Plată și interfață Kiosk touch
  * - PATTERN-001: Rutare directă fără formulare blocante de autentificare
  * - PATTERN-002 & PATTERN-003: Alerte KDS în 2 trepte și prioritizare comenzi
  */
@@ -394,16 +394,33 @@ app.get('/api/tables', (req, res) => {
       if (req.query.staff === '1') {
         return res.status(403).json({ success: false, error: 'Acces restricționat personalului autorizat.' });
       }
-      const sanitized = tables.map(({ table_number, status, qr_code_url }) => ({
+      const sanitized = tables.map(({ table_number, status, qr_code_url, bill_requested_method, bill_requested_at }) => ({
         table_number,
         status,
-        qr_code_url
+        qr_code_url,
+        bill_requested_method: bill_requested_method || null,
+        bill_requested_at: bill_requested_at || null
       }));
       return res.json({ success: true, tables: sanitized });
     }
     res.json({ success: true, tables });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/tables/:table_number/request-bill', (req, res) => {
+  try {
+    const tableNumber = Number(req.params.table_number);
+    if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 12) {
+      return res.status(400).json({ success: false, error: 'Număr masă invalid: trebuie să fie între 1 și 12.' });
+    }
+    const rawMethod = (req.body && req.body.payment_method) ? String(req.body.payment_method).trim() : 'Card';
+    const result = db.requestTableBill(tableNumber, rawMethod);
+    sseHub.broadcast('table:bill_requested', result);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
   }
 });
 
@@ -556,6 +573,7 @@ app.get('/api/orders/table/:table_number', (req, res) => {
     }
     const orders = db.getTableActiveOrders(tableNumber);
     const pendingReservations = db.getTablePendingReservations(tableNumber);
+    const billReq = db.getTableBillRequest(tableNumber);
     const unpaidOrders = orders.filter(ord => ord.payment_status !== 'achitată');
     const unpaidAmount = unpaidOrders.reduce((sum, ord) => sum + ord.total_price, 0);
     const totalTableAmount = orders.reduce((sum, ord) => sum + ord.total_price, 0);
@@ -567,46 +585,14 @@ app.get('/api/orders/table/:table_number', (req, res) => {
       unpaid_orders: unpaidOrders,
       total_amount: unpaidAmount,
       total_table_amount: totalTableAmount,
-      paid_online_amount: totalTableAmount - unpaidAmount
+      paid_online_amount: totalTableAmount - unpaidAmount,
+      bill_requested_method: billReq.bill_requested_method || null,
+      bill_requested_at: billReq.bill_requested_at || null
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-
-async function finalizeOnlineOrderPdfAndBroadcast(order) {
-  let pdfWarning = null;
-  if (order.payment_status === 'achitată' && order.payment_id) {
-    try {
-      const { fileName } = await PDFService.generateBillPDF(
-        {
-          payment_id: order.payment_id,
-          table_number: order.table_number,
-          payment_method: 'Online',
-          total_amount: order.total_price,
-          paid_at: order.paid_at
-        },
-        [order]
-      );
-      db.setPaymentPdfPath(order.payment_id, fileName);
-      order.pdf_url = `/receipts/${fileName}`;
-    } catch (pdfErr) {
-      console.error('Eroare generare PDF Notă de Plată (comandă online):', pdfErr);
-      order.pdf_url = null;
-      pdfWarning = 'Comanda a fost achitată online, dar generarea PDF a eșuat.';
-    }
-
-    sseHub.broadcast('payment:done', {
-      payment_id: order.payment_id,
-      table_number: order.table_number,
-      total_amount: order.total_price,
-      payment_method: 'Online',
-      table_freed: false,
-      pdf_url: order.pdf_url
-    });
-  }
-  return pdfWarning;
-}
 
 app.post('/api/orders/preview', (req, res) => {
   try {
@@ -627,6 +613,9 @@ app.post('/api/orders', async (req, res) => {
 
     if (pay_online !== undefined && typeof pay_online !== 'boolean') {
       return res.status(400).json({ success: false, error: "Parametrul 'pay_online' trebuie să fie boolean (true sau false)." });
+    }
+    if (pay_online === true) {
+      return res.status(400).json({ success: false, error: 'Plata cu cardul se realizează exclusiv prin Casier (/cashier).' });
     }
     if (confirm !== undefined && typeof confirm !== 'boolean') {
       return res.status(400).json({ success: false, error: "Parametrul 'confirm' trebuie să fie boolean (true sau false)." });
@@ -659,8 +648,6 @@ app.post('/api/orders', async (req, res) => {
       return res.status(201).json({ success: true, order });
     }
 
-    const pdfWarning = await finalizeOnlineOrderPdfAndBroadcast(order);
-
     activeClientTable = Number(table_number);
     sseHub.broadcast('client:table_selected', { table_number: activeClientTable });
 
@@ -671,7 +658,7 @@ app.post('/api/orders', async (req, res) => {
       sseHub.broadcast('stock:update', { order_id: order.order_id });
     }
 
-    res.status(201).json({ success: true, order, ...(pdfWarning ? { pdf_warning: pdfWarning } : {}) });
+    res.status(201).json({ success: true, order });
   } catch (err) {
     // 409 Conflict dacă stocul este insuficient sau eroare de validare
     const statusCode = err.message.includes('Stoc insuficient') ? 409 : 400;
@@ -685,15 +672,17 @@ app.post('/api/orders/:id/confirm', async (req, res) => {
     if (pay_online !== undefined && typeof pay_online !== 'boolean') {
       return res.status(400).json({ success: false, error: "Parametrul 'pay_online' trebuie să fie boolean (true sau false)." });
     }
+    if (pay_online === true) {
+      return res.status(400).json({ success: false, error: 'Plata cu cardul se realizează exclusiv prin Casier (/cashier).' });
+    }
     const order = db.confirmOrderReservation(req.params.id, { pay_online: pay_online === true });
-    const pdfWarning = await finalizeOnlineOrderPdfAndBroadcast(order);
 
     activeClientTable = Number(order.table_number);
     sseHub.broadcast('client:table_selected', { table_number: activeClientTable });
     sseHub.broadcast('order:new', order);
     sseHub.broadcast('table:status', { table_number: Number(order.table_number), status: 'ocupată' });
 
-    res.json({ success: true, order, ...(pdfWarning ? { pdf_warning: pdfWarning } : {}) });
+    res.json({ success: true, order });
   } catch (err) {
     if (err.code === 'RESERVATION_EXPIRED') {
       sseHub.broadcast('stock:update', { expired_order_id: req.params.id });
@@ -748,9 +737,12 @@ app.post('/api/orders/:id/status', requireStaffAccess, (req, res) => {
 });
 
 // ==========================================
-// 5. RUTE ÎNCASARE & NOTĂ DE PLATĂ PDF (D-007, D-008)
+// 5. RUTE ÎNCASARE & NOTĂ DE PLATĂ PDF (D-007, D-009)
 // ==========================================
-async function handlePaymentSettlement(tableNum, paymentMethod) {
+async function handlePaymentSettlement(tableNum, paymentMethod, options = {}) {
+  if (!['Card', 'Numerar'].includes(paymentMethod)) {
+    throw new Error(`Metodă de plată invalidă la Casier: ${paymentMethod}. Permise: Card, Numerar`);
+  }
   const unpaidOrders = db.getTableUnpaidOrders(tableNum);
   if (!unpaidOrders || unpaidOrders.length === 0) {
     throw new Error(`Masa ${tableNum} nu are comenzi neachitate de încasat.`);
@@ -760,17 +752,22 @@ async function handlePaymentSettlement(tableNum, paymentMethod) {
     table_number: tableNum,
     payment_method: paymentMethod
   });
+  payment.payment_status = 'încasat';
+
+  const cardLast4 = options.card_last4 && /^\d{4}$/.test(String(options.card_last4))
+    ? String(options.card_last4)
+    : null;
 
   let pdfUrl = null;
   let pdfWarning = null;
   try {
-    const { fileName } = await PDFService.generateBillPDF(payment, unpaidOrders);
+    const { fileName } = await PDFService.generateBillPDF({ ...payment, card_last4: cardLast4 }, unpaidOrders);
     db.setPaymentPdfPath(payment.payment_id, fileName);
     payment.pdf_receipt_path = fileName;
     pdfUrl = `/receipts/${fileName}`;
   } catch (pdfErr) {
     console.error('Eroare generare PDF Notă de Plată:', pdfErr);
-    pdfWarning = 'Plata a fost înregistrată, dar generarea PDF a eșuat.';
+    pdfWarning = 'Plata a fost marcată ca încasată, dar generarea PDF a eșuat.';
   }
 
   sseHub.broadcast('payment:done', {
@@ -778,6 +775,7 @@ async function handlePaymentSettlement(tableNum, paymentMethod) {
     table_number: tableNum,
     total_amount: payment.total_amount,
     payment_method: payment.payment_method,
+    payment_status: 'încasat',
     table_freed: payment.table_freed,
     pdf_url: pdfUrl
   });
@@ -788,28 +786,22 @@ async function handlePaymentSettlement(tableNum, paymentMethod) {
   return { payment, pdf_url: pdfUrl, ...(pdfWarning ? { pdf_warning: pdfWarning } : {}) };
 }
 
-// Rută dedicată clienților din Meniul Digital / QR (forțează exclusiv metoda 'Online')
-app.post('/api/payments/online', async (req, res) => {
-  try {
-    const tableNum = Number(req.body.table_number);
-    if (!Number.isInteger(tableNum) || tableNum < 1 || tableNum > 12) {
-      return res.status(400).json({ success: false, error: 'Număr masă invalid: trebuie să fie între 1 și 12.' });
-    }
-    const result = await handlePaymentSettlement(tableNum, 'Online');
-    res.status(201).json({ success: true, ...result });
-  } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
-  }
+// Plata cu cardul a fost mutată exclusiv prin Casier (D-009)
+app.post('/api/payments/online', (req, res) => {
+  return res.status(400).json({
+    success: false,
+    error: 'Plata cu cardul se procesează exclusiv prin ecranul Casier (/cashier).'
+  });
 });
 
 app.post('/api/payments', requireStaffAccess, async (req, res) => {
   try {
-    const { table_number, payment_method } = req.body;
+    const { table_number, payment_method, card_last4 } = req.body || {};
     const tableNum = Number(table_number);
     if (!Number.isInteger(tableNum) || tableNum < 1 || tableNum > 12) {
       return res.status(400).json({ success: false, error: 'Număr masă invalid: trebuie să fie între 1 și 12.' });
     }
-    const result = await handlePaymentSettlement(tableNum, payment_method);
+    const result = await handlePaymentSettlement(tableNum, payment_method, { card_last4 });
     res.status(201).json({ success: true, ...result });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });

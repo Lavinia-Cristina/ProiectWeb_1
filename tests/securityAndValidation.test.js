@@ -106,21 +106,33 @@ describe('Security & Input Validation Tests', () => {
     }, /Cantitate invalidă/);
   });
 
-  it('6. Plata online la plasarea comenzii ignoră prețul trimis de client și înregistrează totalul autoritar în payments', () => {
+  it('6. Respinge pay_online=true și înregistrează plata cu Cardul prin Casier ignorând prețul trimis de client', () => {
+    assert.throws(() => {
+      db.placeOrderAtomic({
+        table_number: 6,
+        pay_online: true,
+        client_supplied_price: 0.01,
+        items: [{ dish_id: 'ciorba_burta', quantity: 2, extras: ['extra_smantana'] }]
+      });
+    }, /exclusiv prin Casier/);
+
     const order = db.placeOrderAtomic({
       table_number: 6,
-      pay_online: true,
+      pay_online: false,
       client_supplied_price: 0.01,
       items: [{ dish_id: 'ciorba_burta', quantity: 2, extras: ['extra_smantana'] }]
     });
 
     assert.equal(order.total_price, 56.00);
-    assert.equal(order.payment_status, 'achitată');
-    assert.equal(order.payment_method, 'Online');
+    assert.equal(order.payment_status, 'neachitată');
 
-    const paymentRow = db.db.prepare('SELECT total_amount, payment_method FROM payments WHERE id = ?').get(order.payment_id);
+    const payment = db.processPayment({ table_number: 6, payment_method: 'Card' });
+    assert.equal(payment.total_amount, 56.00);
+    assert.equal(payment.payment_method, 'Card');
+
+    const paymentRow = db.db.prepare('SELECT total_amount, payment_method FROM payments WHERE id = ?').get(payment.payment_id);
     assert.equal(paymentRow.total_amount, 56.00);
-    assert.equal(paymentRow.payment_method, 'Online');
+    assert.equal(paymentRow.payment_method, 'Card');
   });
 
   it('7. Migrare automată a tabelei payments vechi pentru a permite metoda "Online"', () => {
@@ -181,7 +193,7 @@ describe('Security & Input Validation Tests', () => {
   it('9. Impune mașina de stări a comenzii și blochează eliberarea mesei cât timp există comenzi neachitate/neservite', () => {
     const ord = db.placeOrderAtomic({
       table_number: 4,
-      pay_online: true,
+      pay_online: false,
       items: [{ dish_id: 'ciorba_burta', quantity: 1 }]
     });
 
@@ -190,16 +202,16 @@ describe('Security & Input Validation Tests', () => {
       db.updateOrderStatus(ord.order_id, 'servită');
     }, /Tranziție de stare nepermisă/);
 
-    // Nu se poate elibera Masa 4 cât timp comanda online este încă 'plasată'
+    // Nu se poate elibera Masa 4 cât timp comanda este neachitată/neservită
     assert.throws(() => {
       db.updateTableStatus(4, 'liberă');
     }, /nu poate fi eliberată/);
 
-    // După gata -> servită, Masa 4 poate fi eliberată
+    // După gata -> servită și încasare cu Card prin Casier, Masa 4 este eliberată și comanda marcată achitată
     db.updateOrderStatus(ord.order_id, 'gata');
     db.updateOrderStatus(ord.order_id, 'servită');
-    const freed = db.updateTableStatus(4, 'liberă');
-    assert.equal(freed.status, 'liberă');
+    const payment = db.processPayment({ table_number: 4, payment_method: 'Card' });
+    assert.equal(payment.table_freed, true);
 
     // Nu se poate întoarce comanda la 'plasată'
     assert.throws(() => {

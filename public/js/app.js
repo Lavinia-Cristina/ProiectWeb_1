@@ -88,7 +88,7 @@ class KonTikiSSE {
     };
 
     // Înregistrare evenimente uzuale
-    const eventTypes = ['connected', 'order:new', 'order:status', 'table:status', 'stock:update', 'payment:done', 'system:reset', 'client:table_selected', 'ab:event', 'reservation:expired'];
+    const eventTypes = ['connected', 'order:new', 'order:status', 'table:status', 'table:bill_requested', 'stock:update', 'payment:done', 'system:reset', 'client:table_selected', 'ab:event', 'reservation:expired'];
     for (const type of eventTypes) {
       this.eventSource.addEventListener(type, (e) => {
         try {
@@ -159,7 +159,7 @@ function showToast(message, type = 'info') {
   }, 4000);
 }
 
-// 4. Utilitar comun pentru formularul simulat de Plată Online cu Cardul (D-008)
+// 4. Utilitar comun pentru terminalul de plată cu cardul în ecranul Casier (D-009)
 function formatCardNumberInput(input) {
   const digits = input.value.replace(/\D/g, '').slice(0, 16);
   input.value = digits.replace(/(.{4})/g, '$1 ').trim();
@@ -170,7 +170,7 @@ function formatCardExpiryInput(input) {
   input.value = digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits;
 }
 
-function validateOnlineCardFields(prefix) {
+function validateCashierCardFields(prefix) {
   const holder = (document.getElementById(`${prefix}-card-holder`)?.value || '').trim();
   const number = (document.getElementById(`${prefix}-card-number`)?.value || '').replace(/\s+/g, '');
   const expiry = (document.getElementById(`${prefix}-card-expiry`)?.value || '').trim();
@@ -188,31 +188,31 @@ function validateOnlineCardFields(prefix) {
   if (!/^\d{3,4}$/.test(cvv)) {
     return { valid: false, error: 'Codul CVV trebuie să conțină 3 sau 4 cifre.' };
   }
-  return { valid: true };
+  return { valid: true, card_last4: number.slice(-4) };
 }
 
-function buildOnlineCardFieldsHtml(prefix) {
+function buildCashierCardFieldsHtml(prefix) {
   return `
-    <div style="display:flex; flex-direction:column; gap:8px; background:var(--color-surface-subtle); border:1px solid var(--color-border); border-radius:var(--radius-md); padding:10px 12px; text-align:left;">
-      <div style="font-size:11px; color:var(--color-text-muted); font-weight:600;">
-        💳 Plată online securizată (simulare card — fără stocare date bancare)
+    <div style="display:flex; flex-direction:column; gap:10px; background:var(--color-surface-subtle); border:1px solid var(--color-border); border-radius:var(--radius-md); padding:14px; text-align:left;">
+      <div style="font-size:13px; color:var(--color-text-muted); font-weight:600;">
+        💳 Introducere date card prin Casier (simulare POS — fără stocare date bancare)
       </div>
       <div>
-        <label for="${prefix}-card-holder" style="display:block; font-size:11px; font-weight:700; margin-bottom:2px;">Titular card</label>
-        <input type="text" id="${prefix}-card-holder" placeholder="Ex. POPESCU ION" autocomplete="cc-name" style="width:100%; padding:7px 9px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:13px;">
+        <label for="${prefix}-card-holder" style="display:block; font-size:13px; font-weight:700; margin-bottom:4px;">Titular card</label>
+        <input type="text" id="${prefix}-card-holder" placeholder="Ex. POPESCU ION" autocomplete="cc-name" style="width:100%; min-height:48px; padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:16px;">
       </div>
       <div>
-        <label for="${prefix}-card-number" style="display:block; font-size:11px; font-weight:700; margin-bottom:2px;">Număr card</label>
-        <input type="text" id="${prefix}-card-number" inputmode="numeric" maxlength="19" placeholder="4111 2222 3333 4444" oninput="formatCardNumberInput(this)" style="width:100%; padding:7px 9px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:13px;">
+        <label for="${prefix}-card-number" style="display:block; font-size:13px; font-weight:700; margin-bottom:4px;">Număr card</label>
+        <input type="text" id="${prefix}-card-number" inputmode="numeric" maxlength="19" placeholder="4111 2222 3333 4444" oninput="formatCardNumberInput(this)" style="width:100%; min-height:48px; padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:16px;">
       </div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
         <div>
-          <label for="${prefix}-card-expiry" style="display:block; font-size:11px; font-weight:700; margin-bottom:2px;">Expirare (LL/AA)</label>
-          <input type="text" id="${prefix}-card-expiry" inputmode="numeric" maxlength="5" placeholder="08/28" oninput="formatCardExpiryInput(this)" style="width:100%; padding:7px 9px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:13px;">
+          <label for="${prefix}-card-expiry" style="display:block; font-size:13px; font-weight:700; margin-bottom:4px;">Expirare (LL/AA)</label>
+          <input type="text" id="${prefix}-card-expiry" inputmode="numeric" maxlength="5" placeholder="08/28" oninput="formatCardExpiryInput(this)" style="width:100%; min-height:48px; padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:16px;">
         </div>
         <div>
-          <label for="${prefix}-card-cvv" style="display:block; font-size:11px; font-weight:700; margin-bottom:2px;">CVV</label>
-          <input type="password" id="${prefix}-card-cvv" inputmode="numeric" maxlength="4" placeholder="123" style="width:100%; padding:7px 9px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:13px;">
+          <label for="${prefix}-card-cvv" style="display:block; font-size:13px; font-weight:700; margin-bottom:4px;">CVV</label>
+          <input type="password" id="${prefix}-card-cvv" inputmode="numeric" maxlength="4" placeholder="123" style="width:100%; min-height:48px; padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface); color:var(--color-text); font-size:16px;">
         </div>
       </div>
     </div>

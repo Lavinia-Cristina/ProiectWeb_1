@@ -19,7 +19,7 @@
     }
     .monitor-viewport {
       width: 100%;
-      max-width: 1300px;
+      max-width: 1560px;
       display: flex;
       flex-direction: column;
       gap: var(--space-md);
@@ -124,8 +124,8 @@
 <body>
 
   <!-- Top Bar -->
-  <header style="width:100%; max-width:1300px;">
-    <nav class="top-navbar" aria-label="Navigare principală" style="max-width: 1300px; border-radius: var(--radius-md); margin-bottom: 12px;">
+  <header style="width:100%; max-width:1560px;">
+    <nav class="top-navbar" aria-label="Navigare principală" style="max-width: 1560px; border-radius: var(--radius-md); margin-bottom: 12px;">
       <div style="display:flex; align-items:center; gap:var(--space-md);">
         <a href="/" class="brand-title">🍲 Restaurant Kon Tiki</a>
         <span class="badge badge-info">Monitor Central Sală</span>
@@ -246,8 +246,15 @@
         card.className = `table-card ${statusClass} ${hasReadyFood ? 'has-ready-food' : ''}`;
 
         let statusBadge = `<span class="badge badge-success">Liberă</span>`;
-        if (t.status === 'ocupată') statusBadge = `<span class="badge badge-warning">Ocupată</span>`;
-        if (t.status === 'rezervată') statusBadge = `<span class="badge badge-info">Rezervată</span>`;
+        if (t.bill_requested_method) {
+          statusBadge = t.bill_requested_method === 'Card'
+            ? `<span class="badge badge-danger">💳 Solicită Card</span>`
+            : `<span class="badge badge-warning">💵 Solicită Numerar</span>`;
+        } else if (t.status === 'ocupată') {
+          statusBadge = `<span class="badge badge-warning">Ocupată</span>`;
+        } else if (t.status === 'rezervată') {
+          statusBadge = `<span class="badge badge-info">Rezervată</span>`;
+        }
 
         let ordersContent = '';
         if (tableOrders.length === 0) {
@@ -268,9 +275,9 @@
               ${ordersContent}
             </div>
           </div>
-          <div style="font-size:11px; color:var(--color-text-muted); margin-top:8px; border-top:1px solid var(--color-border); padding-top:4px; display:flex; justify-content:space-between;">
+          <div style="font-size:13px; color:var(--color-text-muted); margin-top:8px; border-top:1px solid var(--color-border); padding-top:8px; display:flex; justify-content:space-between; align-items:center;">
             <span>${tableOrders.length} comenzi active</span>
-            <a href="/client-menu.html?masa=${Number(t.table_number)}" style="color:var(--color-primary); text-decoration:none;">QR Meniu →</a>
+            <a href="/client-menu.html?masa=${Number(t.table_number)}" style="color:var(--color-primary); text-decoration:none; font-weight:600; min-height:36px; display:inline-flex; align-items:center;">QR Meniu →</a>
           </div>
         `;
         matrix.appendChild(card);
@@ -284,6 +291,7 @@
     sseClient.on('order:new', scheduleMonitorReload);
     sseClient.on('order:status', scheduleMonitorReload);
     sseClient.on('table:status', scheduleMonitorReload);
+    sseClient.on('table:bill_requested', scheduleMonitorReload);
     sseClient.on('payment:done', scheduleMonitorReload);
     sseClient.on('system:reset', scheduleMonitorReload);
   </script>

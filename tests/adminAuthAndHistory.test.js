@@ -154,17 +154,27 @@ describe('Admin Auth & History Download/Reset Tests', () => {
   });
 
   it('3. Exportă istoricul în format JSON și CSV, apoi resetează istoricul păstrând stocul și contul Admin', async () => {
-    // Plasăm o comandă plătită online și un eveniment A/B
+    // Plasăm o comandă, o încasăm cu Cardul prin Casier și înregistrăm un eveniment A/B
     const ordRes = await fetch(`${baseUrl}/api/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         table_number: 2,
-        pay_online: true,
+        pay_online: false,
         items: [{ dish_id: 'ciorba_burta', quantity: 1, extras: ['extra_smantana'] }]
       })
     });
     assert.equal(ordRes.status, 201);
+
+    const payRes = await fetch(`${baseUrl}/api/payments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: sessionCookie },
+      body: JSON.stringify({
+        table_number: 2,
+        payment_method: 'Card'
+      })
+    });
+    assert.equal(payRes.status, 201);
 
     await fetch(`${baseUrl}/api/ab/event`, {
       method: 'POST',

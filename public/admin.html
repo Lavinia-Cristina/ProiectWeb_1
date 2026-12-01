@@ -11,9 +11,9 @@
   <link rel="stylesheet" href="/css/theme.css">
   <style>
     .admin-container {
-      max-width: 1200px;
+      max-width: 1480px;
       margin: 0 auto;
-      padding: var(--space-md);
+      padding: var(--space-lg);
       display: flex;
       flex-direction: column;
       gap: var(--space-lg);
@@ -53,13 +53,14 @@
       border: 1px solid var(--color-border);
     }
     .filter-select {
-      padding: 6px 10px;
+      min-height: 48px;
+      padding: 8px 12px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--color-border);
       background: var(--color-surface);
       color: var(--color-text);
       font-family: inherit;
-      font-size: 13px;
+      font-size: 14px;
     }
     .orders-stats-row {
       display: flex;
@@ -106,14 +107,15 @@
       align-items: center;
     }
     .restock-input {
-      width: 70px;
-      padding: 6px 8px;
+      width: 90px;
+      min-height: 46px;
+      padding: 8px 10px;
       border-radius: var(--radius-sm);
       border: 1px solid var(--color-border);
       background: var(--color-surface);
       color: var(--color-text);
       font-family: inherit;
-      font-size: 13px;
+      font-size: 15px;
     }
     .order-items-mini {
       font-size: 12px;
@@ -252,7 +254,7 @@
         <div>
           <h1 class="card-header-title">📋 Lista de Comenzi</h1>
           <div style="font-size:12px; color:var(--color-text-muted);">
-            Monitorizare completă a comenzilor (active și finalizate), statusul plății (Online / Casă) și Notele de Plată PDF.
+            Monitorizare completă a comenzilor (active și încasate), statusul plății prin Casier (Card / Numerar) și Notele de Plată PDF.
           </div>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -286,8 +288,9 @@
           <select id="filter-payment-status" class="filter-select" onchange="onAdminFilterChange()">
             <option value="all">Toate plățile</option>
             <option value="neachitată">Neachitată</option>
-            <option value="achitată">Achitată</option>
-            <option value="Online">Plată Online</option>
+            <option value="achitată">Încasat (Achitată)</option>
+            <option value="Card">Card (Casier)</option>
+            <option value="Numerar">Numerar (Casier)</option>
           </select>
         </label>
         <label style="font-size:12px; font-weight:700;">
@@ -689,8 +692,8 @@
         } else if (statusFilter !== 'all') {
           params.set('status', statusFilter);
         }
-        if (paymentFilter === 'Online') {
-          params.set('payment_method', 'Online');
+        if (paymentFilter === 'Card' || paymentFilter === 'Numerar' || paymentFilter === 'Online') {
+          params.set('payment_method', paymentFilter);
         } else if (paymentFilter !== 'all') {
           params.set('payment_status', paymentFilter);
         }
@@ -717,11 +720,11 @@
 
     function formatPaymentBadge(ord) {
       if (ord.payment_status === 'achitată') {
-        const methodText = ord.payment_method === 'Online'
-          ? '💳 Achitată Online'
-          : (ord.payment_method === 'Card' ? '💳 Card (POS)' : '💵 Numerar');
+        const methodText = ord.payment_method === 'Card'
+          ? '✓ Încasat · 💳 Card (Casier)'
+          : (ord.payment_method === 'Numerar' ? '✓ Încasat · 💵 Numerar' : '✓ Încasat · 💳 Card');
         const pdfLink = ord.pdf_url
-          ? `<div style="margin-top:4px;"><a href="${escapeHtml(ord.pdf_url)}" target="_blank" class="btn btn-secondary" style="padding:3px 8px; font-size:11px;">📄 Notă de Plată PDF</a></div>`
+          ? `<div style="margin-top:6px;"><a href="${escapeHtml(ord.pdf_url)}" target="_blank" class="btn btn-secondary" style="min-height:40px; padding:6px 12px; font-size:12px;">📄 Notă de Plată PDF</a></div>`
           : '';
         return `<span class="badge badge-success">${escapeHtml(methodText)}</span>${pdfLink}`;
       }
@@ -731,7 +734,7 @@
     function formatOrderStatusBadge(status) {
       if (status === 'gata') return `<span class="badge badge-success">✓ Gata</span>`;
       if (status === 'servită') return `<span class="badge badge-info">🍽️ Servită</span>`;
-      if (status === 'achitată') return `<span class="badge badge-success">✓ Finalizată</span>`;
+      if (status === 'achitată') return `<span class="badge badge-success">✓ Încasat</span>`;
       return `<span class="badge badge-warning">${escapeHtml(status)}</span>`;
     }
 

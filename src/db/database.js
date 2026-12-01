@@ -36,7 +36,9 @@ class RestaurantDB {
       CREATE TABLE IF NOT EXISTS tables (
         table_number INTEGER PRIMARY KEY CHECK(table_number BETWEEN 1 AND 12),
         status TEXT NOT NULL DEFAULT 'liberă' CHECK(status IN ('liberă', 'ocupată', 'rezervată')),
-        qr_code_url TEXT NOT NULL
+        qr_code_url TEXT NOT NULL,
+        bill_requested_method TEXT CHECK(bill_requested_method IN ('Card', 'Numerar')),
+        bill_requested_at INTEGER
       );
 
       -- 2. Ingrediente & Stocuri
@@ -203,7 +205,19 @@ class RestaurantDB {
       // Coloana is_removable există deja
     }
 
-    // Migrări automate sigure pentru baze de date existente (D-008 & Twist P02)
+    const tableCols = [
+      "ALTER TABLE tables ADD COLUMN bill_requested_method TEXT CHECK(bill_requested_method IN ('Card', 'Numerar'))",
+      'ALTER TABLE tables ADD COLUMN bill_requested_at INTEGER'
+    ];
+    for (const alterSql of tableCols) {
+      try {
+        this.db.exec(alterSql);
+      } catch {
+        // Coloana există deja
+      }
+    }
+
+    // Migrări automate sigure pentru baze de date existente (D-009 & Twist P02)
     const orderCols = [
       "ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'neachitată' CHECK(payment_status IN ('neachitată', 'achitată'))",
       'ALTER TABLE orders ADD COLUMN payment_method TEXT',
@@ -608,11 +622,14 @@ class RestaurantDB {
     if (pay_online !== undefined && typeof pay_online !== 'boolean') {
       throw new Error("Parametrul 'pay_online' trebuie să fie boolean (true sau false).");
     }
+    if (pay_online === true) {
+      throw new Error('Plata cu cardul se realizează exclusiv prin Casier (/cashier).');
+    }
     if (confirm !== undefined && typeof confirm !== 'boolean') {
       throw new Error("Parametrul 'confirm' trebuie să fie boolean (true sau false).");
     }
     if (!confirm && pay_online) {
-      throw new Error('Plata online este disponibilă doar la confirmarea comenzii.');
+      throw new Error('Plata online directă nu este permisă; plata cu cardul se realizează exclusiv prin Casier.');
     }
 
     // Începem tranzacția exclusivă (lock de scriere imediat)
@@ -762,6 +779,9 @@ class RestaurantDB {
   confirmOrderReservation(orderId, { pay_online = false } = {}) {
     if (pay_online !== undefined && typeof pay_online !== 'boolean') {
       throw new Error("Parametrul 'pay_online' trebuie să fie boolean (true sau false).");
+    }
+    if (pay_online === true) {
+      throw new Error('Plata cu cardul se realizează exclusiv prin Casier (/cashier).');
     }
 
     this.db.exec('BEGIN IMMEDIATE');
@@ -957,7 +977,7 @@ class RestaurantDB {
    */
   getTables() {
     this.expireStaleReservations();
-    const tables = this.db.prepare('SELECT table_number, status, qr_code_url FROM tables ORDER BY table_number ASC').all();
+    const tables = this.db.prepare('SELECT table_number, status, qr_code_url, bill_requested_method, bill_requested_at FROM tables ORDER BY table_number ASC').all();
     const activeOrders = this.db.prepare(`
       SELECT id, table_number, status, total_price, placed_at, payment_status, payment_method
       FROM orders 
@@ -980,6 +1000,52 @@ class RestaurantDB {
         unpaid_orders_count: unpaidList.length
       };
     });
+  }
+
+  /**
+   * Înregistrează solicitarea clientului de a achita nota la Casier (Card sau Numerar).
+   */
+  requestTableBill(tableNumber, paymentMethod = 'Card') {
+    if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 12) {
+      throw new Error(`Număr masă invalid: ${tableNumber}. Localul are exact mesele 1 - 12.`);
+    }
+    if (!['Card', 'Numerar'].includes(paymentMethod)) {
+      throw new Error(`Metodă de plată solicitată invalidă: ${paymentMethod}. Permise: Card, Numerar`);
+    }
+
+    const unpaid = this.db.prepare(`
+      SELECT COUNT(*) AS cnt
+      FROM orders
+      WHERE table_number = ? AND status IN ('plasată', 'în preparare', 'gata', 'servită') AND payment_status != 'achitată'
+    `).get(tableNumber);
+
+    if (!unpaid || unpaid.cnt === 0) {
+      throw new Error(`Masa ${tableNumber} nu are comenzi neachitate pentru care să solicitați nota de plată.`);
+    }
+
+    const now = Date.now();
+    this.db.prepare(`
+      UPDATE tables
+      SET bill_requested_method = ?, bill_requested_at = ?
+      WHERE table_number = ?
+    `).run(paymentMethod, now, tableNumber);
+
+    return {
+      table_number: tableNumber,
+      payment_method: paymentMethod,
+      requested_at: now
+    };
+  }
+
+  /**
+   * Returnează starea solicitării de plată la Casier pentru o masă.
+   */
+  getTableBillRequest(tableNumber) {
+    return this.db.prepare(`
+      SELECT bill_requested_method, bill_requested_at
+      FROM tables
+      WHERE table_number = ?
+    `).get(tableNumber) || { bill_requested_method: null, bill_requested_at: null };
   }
 
   /**
@@ -1018,7 +1084,13 @@ class RestaurantDB {
         }
       }
 
-      const res = this.db.prepare('UPDATE tables SET status = ? WHERE table_number = ?').run(status, table_number);
+      const res = this.db.prepare(`
+        UPDATE tables
+        SET status = ?,
+            bill_requested_method = CASE WHEN ? = 'liberă' THEN NULL ELSE bill_requested_method END,
+            bill_requested_at = CASE WHEN ? = 'liberă' THEN NULL ELSE bill_requested_at END
+        WHERE table_number = ?
+      `).run(status, status, status, table_number);
       if (res.changes === 0) {
         throw new Error(`Masa ${table_number} nu a fost găsită.`);
       }
@@ -1385,7 +1457,16 @@ class RestaurantDB {
         if (!hasUnservedOnline) {
           this.db.prepare(`
             UPDATE tables 
-            SET status = 'liberă' 
+            SET status = 'liberă',
+                bill_requested_method = NULL,
+                bill_requested_at = NULL
+            WHERE table_number = ?
+          `).run(table_number);
+        } else {
+          this.db.prepare(`
+            UPDATE tables
+            SET bill_requested_method = NULL,
+                bill_requested_at = NULL
             WHERE table_number = ?
           `).run(table_number);
         }
@@ -1704,7 +1785,7 @@ class RestaurantDB {
         DELETE FROM order_items;
         DELETE FROM orders;
         DELETE FROM payments;
-        UPDATE tables SET status = 'liberă';
+        UPDATE tables SET status = 'liberă', bill_requested_method = NULL, bill_requested_at = NULL;
       `);
       this.db.exec('COMMIT');
       return { reset_at: Date.now() };

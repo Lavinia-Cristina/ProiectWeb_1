@@ -125,7 +125,7 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     assert.ok(gataData.order.ready_at > 0);
   });
 
-  it('5. POST /api/payments încasează consumul cumulativ și generează Nota de Plată PDF (D-007, D-008)', async () => {
+  it('5. POST /api/payments încasează consumul cumulativ, marchează ca Încasat și generează Nota de Plată PDF (D-007, D-009)', async () => {
     // Încasare masa 3 (avea comanda de 56 lei plasată anterior)
     const payRes = await fetch(`${baseUrl}/api/payments`, {
       method: 'POST',
@@ -141,6 +141,7 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     assert.equal(payData.success, true);
     assert.equal(payData.payment.table_number, 3);
     assert.equal(payData.payment.payment_method, 'Card');
+    assert.equal(payData.payment.payment_status, 'încasat');
     assert.equal(payData.payment.total_amount, 56.00);
     assert.ok(payData.pdf_url.startsWith('/receipts/nota_plata_'));
 
@@ -195,68 +196,80 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     controller.abort();
   });
 
-  it('9. POST /api/orders cu pay_online=true marchează comanda achitată online, păstrează masa ocupată și emite Notă de Plată PDF', async () => {
-    const res = await fetch(`${baseUrl}/api/orders`, {
+  it('9. Blochează plata online directă (pay_online=true și /api/payments/online): plata cu cardul se face exclusiv prin Casier (D-009)', async () => {
+    const resOrder = await fetch(`${baseUrl}/api/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         table_number: 7,
         pay_online: true,
-        client_supplied_price: 1.00,
         items: [{ dish_id: 'ciorba_burta', quantity: 1, extras: [] }]
       })
     });
-    assert.equal(res.status, 201);
-    const data = await res.json();
-    assert.equal(data.success, true);
-    assert.equal(data.order.status, 'plasată');
-    assert.equal(data.order.payment_status, 'achitată');
-    assert.equal(data.order.payment_method, 'Online');
-    assert.equal(data.order.total_price, 24.00);
-    assert.ok(data.order.pdf_url.startsWith('/receipts/nota_plata_'));
+    assert.equal(resOrder.status, 400);
+    const errOrder = await resOrder.json();
+    assert.match(errOrder.error, /Casier/);
 
-    const resTable = await fetch(`${baseUrl}/api/tables`);
-    const tablesData = await resTable.json();
-    const t7 = tablesData.tables.find(t => t.table_number === 7);
-    assert.equal(t7.status, 'ocupată');
+    const resPayOnline = await fetch(`${baseUrl}/api/payments/online`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ table_number: 7 })
+    });
+    assert.equal(resPayOnline.status, 400);
+    const errPay = await resPayOnline.json();
+    assert.match(errPay.error, /Casier/);
   });
 
-  it('10. Consum mixt (plătit online + neachitat) pe aceeași masă nu dublează încasarea și păstrează masa ocupată până la servire', async () => {
-    // Comandă suplimentară neachitată pe Masa 7 (Ciorbă de văcuță: 18 lei)
+  it('10. Solicitare plată Card la Casier din meniu -> Casierul încasează cu Cardul, marchează Încasat și eliberează masa', async () => {
     const ordRes = await fetch(`${baseUrl}/api/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         table_number: 7,
-        items: [{ dish_id: 'ciorba_vacuta', quantity: 1, extras: [] }]
+        client_supplied_price: 1.00,
+        items: [{ dish_id: 'ciorba_burta', quantity: 1, extras: [] }]
       })
     });
     assert.equal(ordRes.status, 201);
+    const ordData = await ordRes.json();
+    assert.equal(ordData.order.total_price, 24.00);
+    assert.equal(ordData.order.payment_status, 'neachitată');
 
-    // Verificare sumar masă: 2 comenzi active, 1 neachitată (18 lei) + 24 lei achitați online
+    // Clientul solicită plata cu Cardul la Casier
+    const reqBillRes = await fetch(`${baseUrl}/api/tables/7/request-bill`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_method: 'Card' })
+    });
+    assert.equal(reqBillRes.status, 200);
+    const reqBillData = await reqBillRes.json();
+    assert.equal(reqBillData.table_number, 7);
+    assert.equal(reqBillData.payment_method, 'Card');
+
     const tableOrdersRes = await fetch(`${baseUrl}/api/orders/table/7`);
     const tableOrders = await tableOrdersRes.json();
-    assert.equal(tableOrders.orders.length, 2);
-    assert.equal(tableOrders.unpaid_orders.length, 1);
-    assert.equal(tableOrders.total_amount, 18.00);
-    assert.equal(tableOrders.paid_online_amount, 24.00);
+    assert.equal(tableOrders.bill_requested_method, 'Card');
+    assert.equal(tableOrders.total_amount, 24.00);
 
-    // Clientul achită online restul neachitat din meniu / QR -> se încasează doar 18 lei, masa rămâne ocupată (comenzile sunt în bucătărie)
+    // Casierul procesează plata cu Cardul și generează Nota de Plată (marcată automat Încasat)
     const payRes = await fetch(`${baseUrl}/api/payments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ table_number: 7, payment_method: 'Online' })
+      body: JSON.stringify({ table_number: 7, payment_method: 'Card', card_last4: '4444' })
     });
     assert.equal(payRes.status, 201);
     const payData = await payRes.json();
-    assert.equal(payData.payment.total_amount, 18.00);
-    assert.equal(payData.payment.payment_method, 'Online');
-    assert.equal(payData.payment.table_freed, false);
+    assert.equal(payData.payment.total_amount, 24.00);
+    assert.equal(payData.payment.payment_method, 'Card');
+    assert.equal(payData.payment.payment_status, 'încasat');
+    assert.equal(payData.payment.table_freed, true);
+    assert.ok(payData.pdf_url.startsWith('/receipts/nota_plata_'));
 
     const resTable = await fetch(`${baseUrl}/api/tables`);
     const tablesData = await resTable.json();
     const t7 = tablesData.tables.find(t => t.table_number === 7);
-    assert.equal(t7.status, 'ocupată');
+    assert.equal(t7.status, 'liberă');
+    assert.equal(t7.bill_requested_method, null);
   });
 
   it('11. GET /api/orders?sort=desc&limit=2&includeCounts=true oferă Admin-ului lista paginată cu contoare și status plată', async () => {
@@ -265,83 +278,34 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     const data = await res.json();
     assert.equal(data.success, true);
     assert.equal(data.orders.length, 2);
-    assert.ok(data.counts && data.counts.total >= 3);
+    assert.ok(data.counts && data.counts.total >= 2);
 
     const fullRes = await fetch(`${baseUrl}/api/orders?sort=desc&table_number=7`);
     const fullData = await fullRes.json();
-    const paidOnlineOrder = fullData.orders.find(o => o.table_number === 7 && o.payment_method === 'Online');
-    assert.ok(paidOnlineOrder);
-    assert.equal(paidOnlineOrder.payment_status, 'achitată');
-    assert.ok(paidOnlineOrder.pdf_url.startsWith('/receipts/nota_plata_'));
+    const paidCardOrder = fullData.orders.find(o => o.table_number === 7 && o.payment_method === 'Card');
+    assert.ok(paidCardOrder);
+    assert.equal(paidCardOrder.payment_status, 'achitată');
+    assert.equal(paidCardOrder.status, 'achitată');
+    assert.ok(paidCardOrder.pdf_url.startsWith('/receipts/nota_plata_'));
   });
 
-  it('12. POST /api/payments/online achită nota mesei și nu eliberează prematur masa la încasare mixtă Casier + Online', async () => {
-    // Masa 8: Comandă 1 plătită online (rămâne 'plasată' la KDS), Comandă 2 neachitată
-    const o1 = await fetch(`${baseUrl}/api/orders`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        table_number: 8,
-        pay_online: true,
-        items: [{ dish_id: 'ciorba_burta', quantity: 1 }]
-      })
-    });
-    assert.equal(o1.status, 201);
-    const o1Data = await o1.json();
+  it('12. Flux UI: Casier are terminal Card & marcare automată Încasat, iar Clientul solicită plata prin Casier și are layout Kiosk touch', async () => {
+    const cashierHtml = fs.readFileSync(path.join(__dirname, '../public/cashier.html'), 'utf8');
+    assert.match(cashierHtml, /id="cashier-card-terminal"/);
+    assert.match(cashierHtml, /Marchează Încasat/);
+    assert.doesNotMatch(cashierHtml, /Nota Neachitată/);
 
-    const o2 = await fetch(`${baseUrl}/api/orders`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        table_number: 8,
-        items: [{ dish_id: 'cartofi_branza', quantity: 1 }]
-      })
-    });
-    assert.equal(o2.status, 201);
+    const clientHtml = fs.readFileSync(path.join(__dirname, '../public/client-menu.html'), 'utf8');
+    assert.match(clientHtml, /request-bill/);
+    assert.doesNotMatch(clientHtml, /\/api\/payments\/online/);
 
-    // Casierul încasează Comandă 2 prin Numerar; Comandă 1 (online, încă 'plasată') NU este finalizată și masa rămâne ocupată
-    const cashPay = await fetch(`${baseUrl}/api/payments`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ table_number: 8, payment_method: 'Numerar' })
-    });
-    assert.equal(cashPay.status, 201);
-    const cashData = await cashPay.json();
-    assert.equal(cashData.payment.total_amount, 16.00);
-    assert.equal(cashData.payment.table_freed, false);
+    const statusHtml = fs.readFileSync(path.join(__dirname, '../public/order-status.html'), 'utf8');
+    assert.match(statusHtml, /request-bill/);
+    assert.doesNotMatch(statusHtml, /\/api\/payments\/online/);
 
-    const o1Check = await (await fetch(`${baseUrl}/api/orders/${o1Data.order.order_id}`)).json();
-    assert.equal(o1Check.order.status, 'plasată');
-
-    // Masa 9: Comandă plătită prin /api/payments/online după ce a fost servită -> eliberează masa
-    const o3 = await (await fetch(`${baseUrl}/api/orders`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        table_number: 9,
-        items: [{ dish_id: 'cartofi_branza', quantity: 1 }]
-      })
-    })).json();
-    await fetch(`${baseUrl}/api/orders/${o3.order.order_id}/status`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'gata' })
-    });
-    await fetch(`${baseUrl}/api/orders/${o3.order.order_id}/status`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'servită' })
-    });
-
-    const onlinePay = await fetch(`${baseUrl}/api/payments/online`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ table_number: 9 })
-    });
-    assert.equal(onlinePay.status, 201);
-    const onlinePayData = await onlinePay.json();
-    assert.equal(onlinePayData.payment.payment_method, 'Online');
-    assert.equal(onlinePayData.payment.table_freed, true);
+    const themeCss = fs.readFileSync(path.join(__dirname, '../public/css/theme.css'), 'utf8');
+    assert.match(themeCss, /touch-action:\s*manipulation/);
+    assert.match(themeCss, /min-height:\s*56px/);
   });
 
   it('13. GET /menu randat server-side include toate cele 100 de preparate și Schema.org Menu JSON-LD cu alergeni rezolvați pentru SEO/GEO', async () => {

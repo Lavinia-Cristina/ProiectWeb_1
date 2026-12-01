@@ -26,9 +26,9 @@ function sanitizeText(str) {
 }
 
 function formatPaymentMethodLabel(method) {
-  if (method === 'Online') return 'Plată Online (Card)';
-  if (method === 'Card') return 'Card (POS Fizic)';
-  return 'Numerar';
+  if (method === 'Card') return 'Card (prin Casier / POS)';
+  if (method === 'Online') return 'Card (Casier)';
+  return 'Numerar (Casier)';
 }
 
 class PDFService {
@@ -73,7 +73,7 @@ class PDFService {
         doc.font(fontRegular).fontSize(8).text(sanitizeText('Str. Restaurantului nr. 12, Sector 1'), { align: 'center' });
         doc.moveDown(0.5);
 
-        doc.font(fontBold).fontSize(11).text(sanitizeText('*** NOTĂ DE PLATĂ ***'), { align: 'center' });
+        doc.font(fontBold).fontSize(11).text(sanitizeText('*** NOTĂ DE PLATĂ · ÎNCASAT ***'), { align: 'center' });
         doc.moveDown(0.5);
 
         // Date identificare notă
@@ -83,7 +83,8 @@ class PDFService {
         doc.text(sanitizeText(`ID Notă: ${payment.payment_id}`));
         doc.text(sanitizeText(`Data / Ora: ${dateStr}`));
         doc.text(sanitizeText(`Masă: Masa ${payment.table_number} (12 Mese Local)`));
-        doc.text(sanitizeText(`Metodă Plată: ${methodLabel}`));
+        doc.text(sanitizeText(`Status: ÎNCASAT`));
+        doc.text(sanitizeText(`Metodă Plată: ${methodLabel}${payment.card_last4 ? ` (**** ${payment.card_last4})` : ''}`));
         doc.moveDown(0.5);
 
         // Linie despărțitoare
@@ -143,7 +144,8 @@ class PDFService {
         doc.moveDown(0.5);
 
         doc.font(fontBold).fontSize(8);
-        doc.text(sanitizeText(`ACHITAT PRIN: ${methodLabel.toUpperCase()}`));
+        doc.text(sanitizeText('STATUS NOTĂ: ÎNCASAT'));
+        doc.text(sanitizeText(`ACHITAT PRIN: ${methodLabel.toUpperCase()}${payment.card_last4 ? ` (**** ${payment.card_last4})` : ''}`));
         doc.moveDown(0.5);
 
         doc.font(fontRegular).fontSize(7);

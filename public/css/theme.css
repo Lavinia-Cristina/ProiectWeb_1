@@ -62,6 +62,10 @@
   padding: 0;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   background-color: var(--color-bg);
   color: var(--color-text);
@@ -69,6 +73,17 @@ body {
   font-size: 16px;
   line-height: 1.5;
   min-height: 100vh;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, a, input, select, textarea, label, [role="button"] {
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 /* Nav Bar / Top Bar */
@@ -109,9 +124,13 @@ body {
   text-decoration: none;
   font-size: 14px;
   font-weight: 500;
-  padding: 6px 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
   border-radius: var(--radius-sm);
   transition: all var(--transition-fast);
+  user-select: none;
 }
 
 .nav-link:hover, .nav-link.active {
@@ -123,14 +142,16 @@ body {
   background: var(--color-surface-subtle);
   border: 1px solid var(--color-border);
   color: var(--color-text);
-  padding: 6px 12px;
+  min-height: 44px;
+  padding: 8px 14px;
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: 14px;
   cursor: pointer;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  user-select: none;
 }
 
 .btn {
@@ -138,19 +159,29 @@ body {
   align-items: center;
   justify-content: center;
   gap: var(--space-xs);
-  padding: 10px 18px;
-  font-size: 14px;
+  min-height: 48px;
+  padding: 12px 20px;
+  font-size: 15px;
   font-weight: 600;
   font-family: var(--font-sans);
+  line-height: 1.25;
   border-radius: var(--radius-md);
   border: none;
   cursor: pointer;
   transition: background var(--transition-fast), transform 80ms ease;
   text-decoration: none;
+  user-select: none;
 }
 
 .btn:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
+}
+
+.btn-kiosk-lg {
+  min-height: 60px;
+  padding: 16px 24px;
+  font-size: 17px;
+  border-radius: var(--radius-lg);
 }
 
 .btn-primary {
@@ -251,4 +282,51 @@ body {
 @keyframes slideIn {
   from { transform: translateX(100%); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
+}
+
+/* Optimizare Kiosk Touch mare (landscape & portrait) */
+@media (min-width: 1024px), (pointer: coarse) and (min-width: 768px) {
+  .top-navbar {
+    padding: var(--space-md) var(--space-xl);
+    gap: var(--space-md);
+  }
+  .brand-title {
+    font-size: 22px;
+  }
+  .nav-link, .theme-toggle-btn {
+    min-height: 50px;
+    padding: 10px 18px;
+    font-size: 15px;
+  }
+  .btn {
+    min-height: 56px;
+    padding: 14px 22px;
+    font-size: 16px;
+  }
+  input[type="text"],
+  input[type="password"],
+  input[type="number"],
+  select {
+    min-height: 50px;
+    font-size: 16px;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+  .toast {
+    font-size: 16px;
+    padding: 16px 22px;
+    max-width: 440px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

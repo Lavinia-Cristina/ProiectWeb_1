@@ -59,9 +59,9 @@
   <link rel="stylesheet" href="/css/theme.css">
   <style>
     .hub-container {
-      max-width: 1200px;
+      max-width: 1480px;
       margin: 0 auto;
-      padding: var(--space-xl) var(--space-md);
+      padding: var(--space-xl) var(--space-lg);
     }
     .hero-banner {
       background: var(--color-surface);
@@ -120,12 +120,17 @@
       border: 1px solid var(--color-border);
       border-radius: var(--radius-md);
       padding: var(--space-lg);
+      min-height: 200px;
       box-shadow: var(--shadow-card);
       display: flex;
       flex-direction: column;
       transition: transform var(--transition-fast), border-color var(--transition-fast);
       text-decoration: none;
       color: inherit;
+      user-select: none;
+    }
+    .module-card:active {
+      transform: scale(0.98);
     }
     .module-card:hover {
       transform: translateY(-3px);
@@ -200,8 +205,8 @@
     <!-- Hero Banner -->
     <div class="hero-banner">
       <div class="hero-text">
-        <h1>Restaurant Kon Tiki — Meniu Digital & Comenzi la Masă</h1>
-        <p>Restaurant tradițional românesc cu <strong>12 mese</strong>: Meniu Digital QR cu 100 de preparate, alergeni declarați, plată online cu cardul și actualizare live a stocului de ingrediente.</p>
+        <h1>Restaurant Kon Tiki — Kiosk Touch &amp; Meniu Digital</h1>
+        <p>Restaurant tradițional românesc cu <strong>12 mese</strong>: interfață optimizată pentru Kiosk Touch și QR cu 100 de preparate, alergeni declarați, actualizare live a stocului și plată cu cardul sau numerar prin Casier.</p>
       </div>
       <div class="quick-stats">
         <div class="stat-box">
@@ -228,8 +233,8 @@
           <div class="module-icon">📱</div>
           <span class="module-badge">DS-kt-client-menu</span>
         </div>
-        <h2 class="module-title">Meniu Digital Mobil</h2>
-        <p class="module-desc">Accesibil clienților din meniu sau prin codul QR de pe masă. Afișează preparatele, alergenii, disponibilitatea live și permite comanda + plata online cu cardul.</p>
+        <h2 class="module-title">Meniu Digital Kiosk &amp; QR</h2>
+        <p class="module-desc">Interfață optimizată pentru Kiosk Touch și mobil. Afișează preparatele, alergenii, disponibilitatea live, plasarea comenzii și solicitarea plății la Casier.</p>
         <div class="module-link-action">
           <span>Deschide Meniu (Masa 1)</span>
           <span aria-hidden="true">→</span>
@@ -285,7 +290,7 @@
           <span class="module-badge">DS-kt-cashier</span>
         </div>
         <h2 class="module-title">Ecran Casă / Încasare & Notă de Plată</h2>
-        <p class="module-desc">Consum cumulativ neachitat per masă calculat autoritar pe server. Înregistrează plata cu Card prin POS fizic sau Numerar și printează/emite Nota de Plată PDF.</p>
+        <p class="module-desc">Consum cumulativ neachitat per masă calculat autoritar pe server. Procesează plata cu Cardul prin Casier sau Numerar și generează Nota de Plată PDF marcată automat ca Încasat.</p>
         <div class="module-link-action">
           <span>Deschide Casă & Notă de Plată</span>
           <span aria-hidden="true">→</span>
