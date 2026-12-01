@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const AvailabilityService = require('../services/availabilityService');
 const OfferService = require('../services/offerService');
+const AllergenService = require('../services/allergenService');
 
 class RestaurantDB {
   constructor(dbPath) {
@@ -143,10 +144,11 @@ class RestaurantDB {
         created_at INTEGER NOT NULL
       );
 
-      -- 11. Conturi Administrator & Configurație Sesiune
+      -- 11. Conturi Utilizatori (Roluri: admin, staff, ospatar, bucatar, casier) & Configurație Sesiune
       CREATE TABLE IF NOT EXISTS admin_users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT NOT NULL UNIQUE,
+        role TEXT NOT NULL DEFAULT 'admin' CHECK(role IN ('admin', 'staff', 'ospatar', 'bucatar', 'casier')),
         password_salt TEXT NOT NULL,
         password_hash TEXT NOT NULL,
         created_at INTEGER NOT NULL
@@ -157,7 +159,7 @@ class RestaurantDB {
         value TEXT NOT NULL
       );
 
-      -- 12. Oferte promoționale (Happy Hour, 2+1, procent pe categorie)
+      -- 12. Oferte promoționale (Happy Hour cu zile/ore, 2+1, procent pe categorie)
       CREATE TABLE IF NOT EXISTS offers (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
@@ -168,6 +170,7 @@ class RestaurantDB {
         discount_percent REAL NOT NULL DEFAULT 0,
         start_hour INTEGER,
         end_hour INTEGER,
+        active_days TEXT NOT NULL DEFAULT '[0,1,2,3,4,5,6]',
         active INTEGER NOT NULL DEFAULT 1
       );
 
@@ -227,7 +230,9 @@ class RestaurantDB {
       "ALTER TABLE orders ADD COLUMN applied_offers TEXT NOT NULL DEFAULT '[]'",
       "ALTER TABLE order_items ADD COLUMN omitted_ingredients TEXT NOT NULL DEFAULT '[]'",
       'ALTER TABLE order_items ADD COLUMN applied_offer TEXT',
-      'ALTER TABLE order_items ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0'
+      'ALTER TABLE order_items ADD COLUMN discount_amount REAL NOT NULL DEFAULT 0',
+      "ALTER TABLE offers ADD COLUMN active_days TEXT NOT NULL DEFAULT '[0,1,2,3,4,5,6]'",
+      "ALTER TABLE admin_users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin' CHECK(role IN ('admin', 'staff', 'ospatar', 'bucatar', 'casier'))"
     ];
     for (const alterSql of orderCols) {
       try {
@@ -313,13 +318,14 @@ class RestaurantDB {
    */
   getOffers() {
     return this.db.prepare(`
-      SELECT id, name, type, priority, target_categories, target_dish_ids, discount_percent, start_hour, end_hour, active
+      SELECT id, name, type, priority, target_categories, target_dish_ids, discount_percent, start_hour, end_hour, active_days, active
       FROM offers
       ORDER BY priority DESC, id ASC
     `).all().map(o => ({
       ...o,
       target_categories: JSON.parse(o.target_categories || '[]'),
-      target_dish_ids: JSON.parse(o.target_dish_ids || '[]')
+      target_dish_ids: JSON.parse(o.target_dish_ids || '[]'),
+      active_days: JSON.parse(o.active_days || '[0,1,2,3,4,5,6]')
     }));
   }
 
@@ -416,16 +422,20 @@ class RestaurantDB {
       if (!recipesByDish[r.dish_id]) recipesByDish[r.dish_id] = [];
       recipesByDish[r.dish_id].push({
         ingredient_id: r.ingredient_id,
+        name: r.ingredient_name,
         quantity: r.quantity,
         unit: r.unit,
         is_removable: Boolean(r.is_removable)
       });
       if (r.is_removable) {
         if (!removableByDish[r.dish_id]) removableByDish[r.dish_id] = [];
+        const ingStock = stockMap[r.ingredient_id] !== undefined ? stockMap[r.ingredient_id] : 0;
         removableByDish[r.dish_id].push({
           ingredient_id: r.ingredient_id,
           name: r.ingredient_name,
-          unit: r.unit
+          unit: r.unit,
+          current_stock: ingStock,
+          in_stock: ingStock >= r.quantity
         });
       }
     }
@@ -434,6 +444,12 @@ class RestaurantDB {
       const recipe = recipesByDish[d.id] || [];
       const allergens = JSON.parse(d.allergens || '[]');
       const avail = AvailabilityService.calculateDishAvailability({ recipe }, stockMap);
+      const removables = removableByDish[d.id] || [];
+      const requiredOmitSet = new Set(avail.required_omit_ingredient_ids || []);
+      const requiredOmitIngredients = removables
+        .filter(r => requiredOmitSet.has(r.ingredient_id))
+        .map(r => ({ ingredient_id: r.ingredient_id, name: r.name, unit: r.unit }));
+
       return {
         id: d.id,
         name: d.name,
@@ -441,9 +457,13 @@ class RestaurantDB {
         price: d.price,
         weight: d.weight || '',
         allergens,
+        dietary_tags: AllergenService.computeDietaryTags({ id: d.id, category: d.category, allergens }, recipe),
         recipe,
-        removable_ingredients: removableByDish[d.id] || [],
+        removable_ingredients: removables,
         is_available: avail.is_available,
+        standard_available: avail.standard_available,
+        requires_omit: avail.requires_omit,
+        required_omit_ingredients: requiredOmitIngredients,
         max_portions: avail.max_portions
       };
     });
@@ -646,13 +666,21 @@ class RestaurantDB {
       // 2. Verificare atomică a disponibilității stocului pentru fiecare ingredient
       let stockAvailabilityMaybeChanged = false;
       const getStock = this.db.prepare('SELECT id, name, current_stock, unit FROM ingredients WHERE id = ?');
+      const removableUsageStmt = this.db.prepare('SELECT MAX(is_removable) AS is_rem FROM recipe_items WHERE dish_id = ? AND ingredient_id = ?');
       for (const [ingId, reqQty] of Object.entries(requiredStock)) {
         const ing = getStock.get(ingId);
         if (!ing || ing.current_stock < reqQty) {
           const ingName = ing ? ing.name : ingId;
           const available = ing ? ing.current_stock : 0;
           const unit = ing ? ing.unit : '';
-          throw new Error(`Stoc insuficient pentru ingredientul "${ingName}". Necesar: ${reqQty} ${unit}, Disponibil: ${available} ${unit}. Comanda a fost respinsă fără a modifica stocul.`);
+          const canOmitHint = processedItems.some(pi => {
+            const omittedAlready = (pi.omitted_ingredients || []).some(o => o.ingredient_id === ingId);
+            if (omittedAlready) return false;
+            const row = removableUsageStmt.get(pi.dish_id, ingId);
+            return Boolean(row && row.is_rem === 1);
+          });
+          const hint = canOmitHint ? ` Puteți comanda preparatul în varianta „Fără ${ingName}”.` : '';
+          throw new Error(`Stoc insuficient pentru ingredientul "${ingName}". Necesar: ${reqQty} ${unit}, Disponibil: ${available} ${unit}.${hint} Comanda a fost respinsă fără a modifica stocul.`);
         }
         if (ing.current_stock - reqQty <= 1) {
           stockAvailabilityMaybeChanged = true;
@@ -1684,19 +1712,28 @@ class RestaurantDB {
   }
 
   /**
-   * Verifică dacă există cel puțin un cont de administrator configurat.
+   * Verifică dacă există cel puțin un cont pentru un rol dat (ex. 'admin', 'staff').
    */
-  hasAdminUsers() {
-    const row = this.db.prepare('SELECT COUNT(*) AS cnt FROM admin_users').get();
+  hasUsersByRole(role = 'admin') {
+    const row = this.db.prepare('SELECT COUNT(*) AS cnt FROM admin_users WHERE role = ?').get(role);
     return Boolean(row && row.cnt > 0);
   }
 
+  hasAdminUsers() {
+    return this.hasUsersByRole('admin');
+  }
+
   /**
-   * Creează un cont de administrator cu parolă hashuită (scrypt + salt aleator).
+   * Creează un cont de utilizator cu rol și parolă hashuită (scrypt + salt aleator).
    */
-  createAdminUser(username, password) {
+  createUser(username, password, role = 'staff') {
     const cleanUser = String(username || '').trim();
     const rawPass = String(password || '');
+    const cleanRole = String(role || 'staff').trim();
+    const validRoles = ['admin', 'staff', 'ospatar', 'bucatar', 'casier'];
+    if (!validRoles.includes(cleanRole)) {
+      throw new Error(`Rol invalid: ${cleanRole}. Valori permise: ${validRoles.join(', ')}`);
+    }
     if (!/^[a-zA-Z0-9._-]{3,32}$/.test(cleanUser)) {
       throw new Error('Numele de utilizator trebuie să aibă între 3 și 32 de caractere (litere, cifre, ., _, -).');
     }
@@ -1708,38 +1745,170 @@ class RestaurantDB {
     const hash = crypto.scryptSync(rawPass, salt, 64).toString('hex');
     const now = Date.now();
     this.db.prepare(`
-      INSERT INTO admin_users (username, password_salt, password_hash, created_at)
-      VALUES (?, ?, ?, ?)
-    `).run(cleanUser, salt, hash, now);
+      INSERT INTO admin_users (username, role, password_salt, password_hash, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(cleanUser, cleanRole, salt, hash, now);
 
-    return { username: cleanUser, created_at: now };
+    return { username: cleanUser, role: cleanRole, created_at: now };
+  }
+
+  createAdminUser(username, password) {
+    return this.createUser(username, password, 'admin');
+  }
+
+  listUsers() {
+    return this.db.prepare(`
+      SELECT id, username, role, created_at
+      FROM admin_users
+      ORDER BY role ASC, username ASC
+    `).all();
+  }
+
+  deleteUser(username) {
+    const cleanUser = String(username || '').trim();
+    const target = this.db.prepare('SELECT id, username, role FROM admin_users WHERE username = ?').get(cleanUser);
+    if (!target) {
+      throw new Error(`Utilizatorul "${cleanUser}" nu a fost găsit.`);
+    }
+    this.db.prepare('DELETE FROM admin_users WHERE username = ?').run(cleanUser);
+    return { deleted: true, username: cleanUser };
   }
 
   /**
-   * Verifică credențialele administratorului față de variabilele de mediu (dacă sunt setate) sau tabela admin_users.
+   * Verifică credențialele utilizatorului față de variabilele de mediu (admin/staff) și tabela admin_users.
+   * Returnează { username, role } sau null dacă nu corespund.
    */
-  verifyAdminCredentials(username, password) {
+  verifyUserCredentials(username, password) {
     const cleanUser = String(username || '').trim();
     const rawPass = String(password || '');
-    if (!cleanUser || !rawPass) return false;
+    if (!cleanUser || !rawPass) return null;
 
-    if (process.env.ADMIN_PASSWORD) {
-      const expectedUser = (process.env.ADMIN_USERNAME || 'admin').trim();
-      const userMatch = cleanUser === expectedUser;
-      const a = crypto.createHash('sha256').update(rawPass).digest();
-      const b = crypto.createHash('sha256').update(String(process.env.ADMIN_PASSWORD)).digest();
-      if (userMatch && crypto.timingSafeEqual(a, b)) {
-        return true;
+    const envChecks = [
+      { user: (process.env.ADMIN_USERNAME || 'admin').trim(), pass: process.env.ADMIN_PASSWORD, role: 'admin' },
+      { user: (process.env.STAFF_USERNAME || 'staff').trim(), pass: process.env.STAFF_PASSWORD, role: 'staff' }
+    ];
+    for (const cfg of envChecks) {
+      if (!cfg.pass) continue;
+      if (cleanUser === cfg.user) {
+        const a = crypto.createHash('sha256').update(rawPass).digest();
+        const b = crypto.createHash('sha256').update(String(cfg.pass)).digest();
+        if (crypto.timingSafeEqual(a, b)) {
+          return { username: cleanUser, role: cfg.role };
+        }
       }
     }
 
-    const userRow = this.db.prepare('SELECT username, password_salt, password_hash FROM admin_users WHERE username = ?').get(cleanUser);
-    if (!userRow) return false;
+    const userRow = this.db.prepare('SELECT username, role, password_salt, password_hash FROM admin_users WHERE username = ?').get(cleanUser);
+    if (!userRow) return null;
 
     const derived = crypto.scryptSync(rawPass, userRow.password_salt, 64);
     const stored = Buffer.from(userRow.password_hash, 'hex');
-    if (derived.length !== stored.length) return false;
-    return crypto.timingSafeEqual(derived, stored);
+    if (derived.length !== stored.length) return null;
+    if (!crypto.timingSafeEqual(derived, stored)) return null;
+    return { username: userRow.username, role: userRow.role || 'admin' };
+  }
+
+  verifyAdminCredentials(username, password) {
+    const user = this.verifyUserCredentials(username, password);
+    return Boolean(user && user.role === 'admin');
+  }
+
+  /**
+   * Generează raportul zilnic operațional pentru o dată calendaristică YYYY-MM-DD:
+   * vânzări (total, defalcare Card/Numerar, nr. comenzi), top preparate comandate
+   * și ingrediente cu stoc sub pragul minim (current_stock <= min_threshold).
+   */
+  getDailyReport(dateStr) {
+    let cleanDate = dateStr ? String(dateStr).trim() : '';
+    if (!cleanDate) {
+      const now = new Date();
+      cleanDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    }
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cleanDate);
+    if (!m) {
+      throw new Error('Format dată invalid. Utilizați formatul YYYY-MM-DD (ex. 2026-12-01).');
+    }
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    const startDate = new Date(year, month - 1, day, 0, 0, 0, 0);
+    if (startDate.getFullYear() !== year || startDate.getMonth() !== month - 1 || startDate.getDate() !== day) {
+      throw new Error(`Dată calendaristică invalidă: ${cleanDate}.`);
+    }
+    const startMs = startDate.getTime();
+    const endMs = new Date(year, month - 1, day + 1, 0, 0, 0, 0).getTime();
+
+    const payStats = this.db.prepare(`
+      SELECT
+        COALESCE(SUM(total_amount), 0) AS total_revenue,
+        COUNT(*) AS payments_count,
+        COALESCE(SUM(CASE WHEN payment_method = 'Card' THEN total_amount ELSE 0 END), 0) AS card_total,
+        COALESCE(SUM(CASE WHEN payment_method = 'Card' THEN 1 ELSE 0 END), 0) AS card_count,
+        COALESCE(SUM(CASE WHEN payment_method = 'Numerar' THEN total_amount ELSE 0 END), 0) AS cash_total,
+        COALESCE(SUM(CASE WHEN payment_method = 'Numerar' THEN 1 ELSE 0 END), 0) AS cash_count
+      FROM payments
+      WHERE paid_at >= ? AND paid_at < ?
+    `).get(startMs, endMs);
+
+    const ordStats = this.db.prepare(`
+      SELECT
+        COUNT(*) AS orders_count,
+        COALESCE(SUM(CASE WHEN payment_status = 'achitată' THEN 1 ELSE 0 END), 0) AS paid_orders_count,
+        COALESCE(SUM(CASE WHEN payment_status != 'achitată' THEN 1 ELSE 0 END), 0) AS unpaid_orders_count
+      FROM orders
+      WHERE placed_at >= ? AND placed_at < ?
+        AND status NOT IN ('neconfirmată', 'expirată', 'anulată')
+    `).get(startMs, endMs);
+
+    const topDishes = this.db.prepare(`
+      SELECT
+        oi.dish_id,
+        d.name AS dish_name,
+        d.category,
+        SUM(oi.quantity) AS total_quantity,
+        ROUND(SUM(oi.item_price), 2) AS total_revenue
+      FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id
+      JOIN dishes d ON d.id = oi.dish_id
+      WHERE o.placed_at >= ? AND o.placed_at < ?
+        AND o.status NOT IN ('neconfirmată', 'expirată', 'anulată')
+      GROUP BY oi.dish_id, d.name, d.category
+      ORDER BY total_quantity DESC, total_revenue DESC, d.name ASC
+      LIMIT 10
+    `).all(startMs, endMs).map(r => ({
+      dish_id: r.dish_id,
+      dish_name: r.dish_name,
+      category: r.category,
+      total_quantity: Number(r.total_quantity || 0),
+      total_revenue: Number(r.total_revenue || 0)
+    }));
+
+    const lowStock = this.db.prepare(`
+      SELECT id, name, unit, current_stock, min_threshold
+      FROM ingredients
+      WHERE current_stock <= min_threshold
+      ORDER BY (current_stock - min_threshold) ASC, name ASC
+    `).all().map(i => ({
+      ...i,
+      deficit: Math.max(0, i.min_threshold - i.current_stock)
+    }));
+
+    return {
+      date: cleanDate,
+      sales: {
+        total_revenue: Number(Number(payStats.total_revenue || 0).toFixed(2)),
+        payments_count: Number(payStats.payments_count || 0),
+        card_total: Number(Number(payStats.card_total || 0).toFixed(2)),
+        card_count: Number(payStats.card_count || 0),
+        cash_total: Number(Number(payStats.cash_total || 0).toFixed(2)),
+        cash_count: Number(payStats.cash_count || 0),
+        orders_count: Number(ordStats.orders_count || 0),
+        paid_orders_count: Number(ordStats.paid_orders_count || 0),
+        unpaid_orders_count: Number(ordStats.unpaid_orders_count || 0)
+      },
+      top_dishes: topDishes,
+      low_stock_ingredients: lowStock
+    };
   }
 
   /**

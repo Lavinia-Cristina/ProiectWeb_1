@@ -142,7 +142,7 @@ function seedDatabase(dbPath) {
     { id: 'ciuperci_sote', name: 'Ciuperci sote', category: 'Garnituri', price: 15.00, weight: '150g', allergens: [9], ing: 'mix_legume' },
     { id: 'iahnie_fasole', name: 'Iahnie de fasole', category: 'Garnituri', price: 15.00, weight: '200g', allergens: [], ing: 'fasole' },
     { id: 'varza_calita', name: 'Varză călită', category: 'Garnituri', price: 15.00, weight: '200g', allergens: [], ing: 'mix_legume' },
-    { id: 'garnitura_post', name: 'Garnitură de post', category: 'Garnituri', price: 25.00, weight: '300g', allergens: [7, 9, 15], ing: 'mix_legume' },
+    { id: 'garnitura_post', name: 'Garnitură de post', category: 'Garnituri', price: 25.00, weight: '300g', allergens: [9, 15], ing: 'mix_legume' },
     { id: 'cartofi_branza', name: 'Cartofi cu brânză rasă', category: 'Garnituri', price: 16.00, weight: '150g', allergens: [7], ing: 'cartofi' },
 
     // --- SALATE ---
@@ -251,16 +251,16 @@ function seedDatabase(dbPath) {
     insertExtra.run(ex.id, ex.name, ex.ingredient_id, ex.quantity, ex.price);
   }
 
-  // 5. Inserare Oferte cu Prioritate & Non-cumulare (Happy Hour > 2+1 > Procent pe categorie)
+  // 5. Inserare Oferte cu Prioritate & Non-cumulare (Happy Hour L-V > 2+1 > Procent pe categorie)
   const insertOffer = db.prepare(`
-    INSERT INTO offers (id, name, type, priority, target_categories, target_dish_ids, discount_percent, start_hour, end_hour, active)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO offers (id, name, type, priority, target_categories, target_dish_ids, discount_percent, start_hour, end_hour, active_days, active)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const defaultOffers = [
     {
       id: 'offer_happy_hour',
-      name: 'Happy Hour (-20% Băuturi & Bere, 14:00–17:00)',
+      name: 'Happy Hour (-20% Băuturi & Bere, L–V 14:00–17:00)',
       type: 'happy_hour',
       priority: 100,
       target_categories: ['Băuturi Răcoritoare', 'Bere'],
@@ -268,6 +268,7 @@ function seedDatabase(dbPath) {
       discount_percent: 20,
       start_hour: 14,
       end_hour: 17,
+      active_days: [1, 2, 3, 4, 5],
       active: 1
     },
     {
@@ -280,6 +281,7 @@ function seedDatabase(dbPath) {
       discount_percent: 0,
       start_hour: null,
       end_hour: null,
+      active_days: [0, 1, 2, 3, 4, 5, 6],
       active: 1
     },
     {
@@ -292,6 +294,7 @@ function seedDatabase(dbPath) {
       discount_percent: 15,
       start_hour: null,
       end_hour: null,
+      active_days: [0, 1, 2, 3, 4, 5, 6],
       active: 1
     }
   ];
@@ -307,6 +310,7 @@ function seedDatabase(dbPath) {
       off.discount_percent,
       off.start_hour,
       off.end_hour,
+      JSON.stringify(off.active_days),
       off.active
     );
   }

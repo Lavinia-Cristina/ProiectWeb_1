@@ -97,12 +97,64 @@ const ALLERGENS = [
   }
 ];
 
+const MEAT_OR_FISH_CATEGORIES = new Set([
+  'Preparate Pui',
+  'Preparate Vită',
+  'Preparate Porc',
+  'Pește',
+  'Oaie'
+]);
+
+const MEAT_OR_FISH_INGREDIENTS = new Set([
+  'burta_vita',
+  'carne_porc',
+  'carne_vita',
+  'carne_pui',
+  'carne_oaie',
+  'peste_salau',
+  'peste_pastrav',
+  'mititei_carne'
+]);
+
+const NON_VEGETARIAN_DISH_IDS = new Set([
+  'ciorba_fasole_costita',
+  'cartofi_taranesti',
+  'creier_pane',
+  'creier_ou_ceapa',
+  'gustare_calda',
+  'sarmale_costita',
+  'crenvursti'
+]);
+
 class AllergenService {
   /**
    * Returnează lista completă a celor 15 grupe de alergeni.
    */
   static getAllergensList() {
     return ALLERGENS;
+  }
+
+  /**
+   * Calculează etichetele dietetice și de alergeni pentru filtrarea rapidă în Meniul Digital.
+   */
+  static computeDietaryTags(dish, recipe = []) {
+    const allergens = Array.isArray(dish.allergens) ? dish.allergens : [];
+    const usesMeatOrFishIng = recipe.some(r => MEAT_OR_FISH_INGREDIENTS.has(r.ingredient_id));
+    const isVegetarian = (
+      !MEAT_OR_FISH_CATEGORIES.has(dish.category) &&
+      !usesMeatOrFishIng &&
+      !NON_VEGETARIAN_DISH_IDS.has(dish.id)
+    );
+    const hasEgg = allergens.includes(3);
+    const hasLactose = allergens.includes(7);
+    const hasGluten = allergens.includes(1);
+    return {
+      gluten_free: !hasGluten,
+      lactose_free: !hasLactose,
+      egg_free: !hasEgg,
+      vegetarian: isVegetarian,
+      fasting: isVegetarian && !hasEgg && !hasLactose
+    };
   }
 
   /**

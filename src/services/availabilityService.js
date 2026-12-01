@@ -162,40 +162,75 @@ class AvailabilityService {
 
   /**
    * Calculul dinamic al disponibilității preparatelor din stocul de ingrediente.
-   * Conform regulilor de business Kon Tiki:
-   * - Meniul reflectă disponibilitatea în timp real.
-   * - Un preparat este disponibil dacă și numai dacă pentru fiecare ingredient din rețetă
-   *   avem stoc curent >= cantitate cerută.
-   * 
-   * @param {object} dish - obiectul preparat { id, name, recipe: [{ ingredient_id, quantity, unit }] }
-   * @param {object} stockMap - dicționar { ingredient_id: current_stock }
-   * @returns {{ is_available: boolean, missing_ingredient_id: string|null, max_portions: number }}
+   * Suportă varianta „fără <ingredient>”: dacă ingredientele obligatorii (is_removable=false)
+   * sunt în stoc, dar un ingredient secundar (is_removable=true) are stoc insuficient,
+   * preparatul rămâne comandabil exclusiv cu omiterea ingredientului lipsă.
    */
   static calculateDishAvailability(dish, stockMap = {}) {
     if (!dish.recipe || dish.recipe.length === 0) {
-      return { is_available: true, missing_ingredient_id: null, max_portions: Infinity };
+      return {
+        is_available: true,
+        standard_available: true,
+        requires_omit: false,
+        required_omit_ingredient_ids: [],
+        missing_ingredient_id: null,
+        max_portions: Infinity
+      };
     }
 
-    let minPortions = Infinity;
+    let mandatoryMinPortions = Infinity;
+    let standardMinPortions = Infinity;
+    const requiredOmitIds = [];
+
     for (const item of dish.recipe) {
       const availableStock = stockMap[item.ingredient_id] !== undefined ? stockMap[item.ingredient_id] : 0;
+      const portionsForThisItem = Math.floor(availableStock / item.quantity);
+
+      if (portionsForThisItem < standardMinPortions) {
+        standardMinPortions = portionsForThisItem;
+      }
+
+      if (item.is_removable) {
+        if (availableStock < item.quantity) {
+          requiredOmitIds.push(item.ingredient_id);
+        }
+        continue;
+      }
+
       if (availableStock < item.quantity) {
         return {
           is_available: false,
+          standard_available: false,
+          requires_omit: false,
+          required_omit_ingredient_ids: [],
           missing_ingredient_id: item.ingredient_id,
           max_portions: 0
         };
       }
-      const portionsForThisItem = Math.floor(availableStock / item.quantity);
-      if (portionsForThisItem < minPortions) {
-        minPortions = portionsForThisItem;
+
+      if (portionsForThisItem < mandatoryMinPortions) {
+        mandatoryMinPortions = portionsForThisItem;
       }
+    }
+
+    if (requiredOmitIds.length > 0) {
+      return {
+        is_available: true,
+        standard_available: false,
+        requires_omit: true,
+        required_omit_ingredient_ids: requiredOmitIds,
+        missing_ingredient_id: requiredOmitIds[0],
+        max_portions: mandatoryMinPortions === Infinity ? 0 : mandatoryMinPortions
+      };
     }
 
     return {
       is_available: true,
+      standard_available: true,
+      requires_omit: false,
+      required_omit_ingredient_ids: [],
       missing_ingredient_id: null,
-      max_portions: minPortions === Infinity ? 0 : minPortions
+      max_portions: standardMinPortions === Infinity ? 0 : standardMinPortions
     };
   }
 

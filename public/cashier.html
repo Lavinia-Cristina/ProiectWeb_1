@@ -681,12 +681,23 @@
       document.getElementById('payment-success-modal').classList.remove('open');
     }
 
-    const scheduleCashierReload = debounce(loadCashierData, 150);
-    loadCashierData();
+    let cashierAuthenticated = false;
+    const scheduleCashierReload = debounce(() => { if (cashierAuthenticated) loadCashierData(); }, 150);
+
+    initRoleAuthGate({
+      allowedRoles: ['admin', 'staff', 'casier'],
+      roleLabel: 'Casier',
+      mainSelector: '.cashier-layout',
+      onAuthenticated: () => {
+        cashierAuthenticated = true;
+        loadCashierData();
+      }
+    });
 
     // Actualizare live via SSE (fără reîncărcări la simple schimbări de status preparare)
     sseClient.on('order:new', scheduleCashierReload);
     sseClient.on('table:bill_requested', (ev) => {
+      if (!cashierAuthenticated) return;
       if (ev && ev.table_number) {
         showToast(`🔔 Masa ${ev.table_number} solicită plata (${ev.payment_method || 'Card'}) la Casier!`, 'info');
       }

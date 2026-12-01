@@ -11,6 +11,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const crypto = require('node:crypto');
 
 const TEST_DB = path.join(os.tmpdir(), `proiectweb_twist_p02_${process.pid}.db`);
 if (fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
@@ -25,8 +26,20 @@ describe('Twist P02: Offers (Conflict & Non-Stacking), "Fără" Modifiers & 10-M
   let server;
   let baseUrl;
   let db;
+  let staffCookie;
+  let prevEnv;
 
   before(async () => {
+    const testStaffPass = crypto.randomBytes(12).toString('hex');
+    prevEnv = {
+      STAFF_USERNAME: process.env.STAFF_USERNAME,
+      STAFF_PASSWORD: process.env.STAFF_PASSWORD,
+      SESSION_SECRET: process.env.SESSION_SECRET
+    };
+    process.env.STAFF_USERNAME = 'staff_res_test';
+    process.env.STAFF_PASSWORD = testStaffPass;
+    process.env.SESSION_SECRET = crypto.randomBytes(16).toString('hex');
+
     seedDatabase(TEST_DB);
     db = new RestaurantDB(TEST_DB);
 
@@ -37,9 +50,23 @@ describe('Twist P02: Offers (Conflict & Non-Stacking), "Fără" Modifiers & 10-M
         resolve();
       });
     });
+
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'staff_res_test', password: testStaffPass })
+    });
+    assert.equal(loginRes.status, 200);
+    staffCookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
   });
 
   after(async () => {
+    if (prevEnv) {
+      for (const [key, val] of Object.entries(prevEnv)) {
+        if (val === undefined) delete process.env[key];
+        else process.env[key] = val;
+      }
+    }
     if (db) db.close();
     if (server) {
       await new Promise((resolve) => server.close(resolve));
@@ -295,7 +322,9 @@ describe('Twist P02: Offers (Conflict & Non-Stacking), "Fără" Modifiers & 10-M
     assert.equal(resBlocked.status, 409);
 
     // Comanda neconfirmată NU apare în KDS (activeOnly=true)
-    const kdsRes = await (await fetch(`${baseUrl}/api/orders?activeOnly=true`)).json();
+    const kdsRes = await (await fetch(`${baseUrl}/api/orders?activeOnly=true`, {
+      headers: { Cookie: staffCookie }
+    })).json();
     assert.ok(!kdsRes.orders.some(o => o.id === reserveData.order.order_id));
 
     // Apare în pending_reservations pentru Masa 4
@@ -331,7 +360,9 @@ describe('Twist P02: Offers (Conflict & Non-Stacking), "Fără" Modifiers & 10-M
     assert.equal(confData.order.status, 'plasată');
     assert.equal(confData.order.reservation_expires_at, null);
 
-    const kdsAfterConf = await (await fetch(`${baseUrl}/api/orders?activeOnly=true`)).json();
+    const kdsAfterConf = await (await fetch(`${baseUrl}/api/orders?activeOnly=true`, {
+      headers: { Cookie: staffCookie }
+    })).json();
     assert.ok(kdsAfterConf.orders.some(o => o.id === res2.order.order_id));
 
     // 4. Expirare automată după 10 minute -> restaurează stocul și blochează confirmarea tardivă

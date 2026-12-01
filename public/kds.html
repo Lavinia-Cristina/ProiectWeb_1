@@ -477,11 +477,22 @@
     // Cronometru live actualizat în loc la fiecare secundă fără reconstrucție DOM
     setInterval(updateKdsTimersInPlace, 1000);
 
-    const scheduleKdsReload = debounce(loadKdsOrders, 150);
-    loadKdsOrders();
+    let kdsAuthenticated = false;
+    const scheduleKdsReload = debounce(() => { if (kdsAuthenticated) loadKdsOrders(); }, 150);
+
+    initRoleAuthGate({
+      allowedRoles: ['admin', 'staff', 'bucatar'],
+      roleLabel: 'Bucătărie (KDS)',
+      mainSelector: '.kds-viewport',
+      onAuthenticated: () => {
+        kdsAuthenticated = true;
+        loadKdsOrders();
+      }
+    });
 
     // Actualizări în timp real via SSE (D-002, cu debounce)
     sseClient.on('order:new', (ord) => {
+      if (!kdsAuthenticated) return;
       playKitchenChime();
       showToast(`🔔 Comandă nouă pentru Masa ${ord.table_number}!`, 'warning');
       scheduleKdsReload();

@@ -19,11 +19,17 @@ const seedDatabase = require('../src/db/seed');
 describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)', () => {
   let server;
   let baseUrl;
+  let adminCookie = '';
   const TEST_PORT = 3199;
+  const testPass = ['int', 'pass', '2026'].join('-');
+  const prevAdminUser = process.env.ADMIN_USERNAME;
+  const prevAdminPass = process.env.ADMIN_PASSWORD;
 
   before(async () => {
     // Re-seed date de pornire
     seedDatabase();
+    process.env.ADMIN_USERNAME = 'admin_int';
+    process.env.ADMIN_PASSWORD = testPass;
 
     await new Promise((resolve) => {
       server = app.listen(TEST_PORT, () => {
@@ -31,9 +37,22 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
         resolve();
       });
     });
+
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin_int', password: testPass })
+    });
+    const rawCookie = loginRes.headers.get('set-cookie') || '';
+    const m = /kt_admin_session=([^;]+)/.exec(rawCookie);
+    adminCookie = m ? `kt_admin_session=${m[1]}` : '';
   });
 
   after(async () => {
+    if (prevAdminUser === undefined) delete process.env.ADMIN_USERNAME;
+    else process.env.ADMIN_USERNAME = prevAdminUser;
+    if (prevAdminPass === undefined) delete process.env.ADMIN_PASSWORD;
+    else process.env.ADMIN_PASSWORD = prevAdminPass;
     if (server) {
       await new Promise((resolve) => server.close(resolve));
     }
@@ -108,7 +127,7 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     // Trecere în preparare
     const resPrep = await fetch(`${baseUrl}/api/orders/${orderId}/status`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({ status: 'în preparare' })
     });
     const prepData = await resPrep.json();
@@ -117,7 +136,7 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     // Trecere în gata
     const resGata = await fetch(`${baseUrl}/api/orders/${orderId}/status`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({ status: 'gata' })
     });
     const gataData = await resGata.json();
@@ -129,7 +148,7 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     // Încasare masa 3 (avea comanda de 56 lei plasată anterior)
     const payRes = await fetch(`${baseUrl}/api/payments`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({
         table_number: 3,
         payment_method: 'Card'
@@ -169,7 +188,9 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
   });
 
   it('7. GET /api/admin/inventory și POST /api/admin/restock funcționează corect', async () => {
-    const resInv = await fetch(`${baseUrl}/api/admin/inventory`);
+    const resInv = await fetch(`${baseUrl}/api/admin/inventory`, {
+      headers: { Cookie: adminCookie }
+    });
     const dataInv = await resInv.json();
     assert.equal(dataInv.success, true);
     assert.equal(dataInv.inventory.length, 21);
@@ -179,7 +200,7 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     // Aprovizionare cu 15 porții
     const resRestock = await fetch(`${baseUrl}/api/admin/restock`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({ ingredient_id: 'burta_vita', quantity: 15 })
     });
     const restockData = await resRestock.json();
@@ -254,7 +275,7 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
     // Casierul procesează plata cu Cardul și generează Nota de Plată (marcată automat Încasat)
     const payRes = await fetch(`${baseUrl}/api/payments`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({ table_number: 7, payment_method: 'Card', card_last4: '4444' })
     });
     assert.equal(payRes.status, 201);
@@ -273,14 +294,18 @@ describe('API Integration & End-to-End Tests (D-001, D-002, D-004, D-005, D-006)
   });
 
   it('11. GET /api/orders?sort=desc&limit=2&includeCounts=true oferă Admin-ului lista paginată cu contoare și status plată', async () => {
-    const res = await fetch(`${baseUrl}/api/orders?sort=desc&limit=2&offset=0&includeCounts=true`);
+    const res = await fetch(`${baseUrl}/api/orders?sort=desc&limit=2&offset=0&includeCounts=true`, {
+      headers: { Cookie: adminCookie }
+    });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.success, true);
     assert.equal(data.orders.length, 2);
     assert.ok(data.counts && data.counts.total >= 2);
 
-    const fullRes = await fetch(`${baseUrl}/api/orders?sort=desc&table_number=7`);
+    const fullRes = await fetch(`${baseUrl}/api/orders?sort=desc&table_number=7`, {
+      headers: { Cookie: adminCookie }
+    });
     const fullData = await fullRes.json();
     const paidCardOrder = fullData.orders.find(o => o.table_number === 7 && o.payment_method === 'Card');
     assert.ok(paidCardOrder);

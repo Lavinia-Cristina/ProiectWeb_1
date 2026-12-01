@@ -26,24 +26,183 @@ function debounce(fn, delayMs = 180) {
   };
 }
 
-// Helper pentru cereri din ecranele de personal/admin (atașează x-staff-token dacă este salvat)
+// Helper pentru cereri din ecranele de personal/admin (folosește cookie HttpOnly și semnalizează 401/403 către poarta de rol)
 async function staffFetch(url, options = {}) {
   const headers = Object.assign({}, options.headers || {});
-  const savedToken = localStorage.getItem('kt_staff_token');
-  if (savedToken) {
-    headers['x-staff-token'] = savedToken;
-  }
-  let res = await fetch(url, Object.assign({}, options, { headers }));
-  if (res.status === 403) {
-    const entered = window.prompt('Introduceți token-ul de acces pentru personal (STAFF_ACCESS_TOKEN):');
-    if (entered && entered.trim()) {
-      const cleanToken = entered.trim();
-      localStorage.setItem('kt_staff_token', cleanToken);
-      headers['x-staff-token'] = cleanToken;
-      res = await fetch(url, Object.assign({}, options, { headers }));
-    }
+  const res = await fetch(url, Object.assign({}, options, { headers }));
+  if ((res.status === 401 || res.status === 403) && typeof window._onRoleAuthRejected === 'function') {
+    window._onRoleAuthRejected(res.status);
   }
   return res;
+}
+
+async function logoutStaffSession() {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST' });
+  } catch {}
+  window.location.reload();
+}
+
+/**
+ * Poartă comună de autentificare pe roluri (D-010, PATTERN-005) pentru ecranele de personal.
+ * Ascunde zona operațională până când serverul confirmă sesiunea și rolul permis.
+ */
+function initRoleAuthGate({ allowedRoles, roleLabel, mainSelector, onAuthenticated }) {
+  const mainEl = document.querySelector(mainSelector);
+  let gateEl = document.getElementById('role-auth-gate');
+  if (!gateEl) {
+    gateEl = document.createElement('section');
+    gateEl.id = 'role-auth-gate';
+    gateEl.style.cssText = 'min-height:70vh; display:none; align-items:center; justify-content:center; padding:24px;';
+    gateEl.innerHTML = `
+      <div style="width:100%; max-width:460px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-lg); box-shadow:var(--shadow-modal); padding:28px; display:flex; flex-direction:column; gap:16px;">
+        <div>
+          <h2 style="font-family:var(--font-heading); font-size:22px; color:var(--color-primary); margin:0 0 6px 0;">🔐 Autentificare Personal</h2>
+          <p id="role-gate-subtitle" style="font-size:14px; color:var(--color-text-muted); margin:0;"></p>
+        </div>
+        <div id="role-gate-error" role="alert" style="display:none; padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--color-danger); color:var(--color-danger); background:var(--color-surface-subtle); font-size:14px; font-weight:600;"></div>
+        <form id="role-gate-form" style="display:flex; flex-direction:column; gap:12px;">
+          <div>
+            <label for="role-gate-username" style="display:block; font-size:13px; font-weight:700; margin-bottom:4px;">Nume utilizator</label>
+            <input type="text" id="role-gate-username" autocomplete="username" placeholder="ex. staff sau admin" required style="width:100%; min-height:50px; padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface-subtle); color:var(--color-text); font-size:16px;">
+          </div>
+          <div>
+            <label for="role-gate-password" style="display:block; font-size:13px; font-weight:700; margin-bottom:4px;">Parolă</label>
+            <input type="password" id="role-gate-password" autocomplete="current-password" placeholder="Introduceți parola" required style="width:100%; min-height:50px; padding:10px 12px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:var(--color-surface-subtle); color:var(--color-text); font-size:16px;">
+          </div>
+          <button type="submit" class="btn btn-primary btn-kiosk-lg" style="width:100%;">🔑 Autentifică-te</button>
+        </form>
+        <button type="button" id="role-gate-switch-btn" class="btn btn-secondary" style="display:none; width:100%;" onclick="logoutStaffSession()">🚪 Deconectare / Schimbă contul</button>
+      </div>
+    `;
+    if (mainEl && mainEl.parentNode) {
+      mainEl.parentNode.insertBefore(gateEl, mainEl);
+    } else {
+      document.body.appendChild(gateEl);
+    }
+  }
+
+  const subtitleEl = document.getElementById('role-gate-subtitle');
+  if (subtitleEl) {
+    subtitleEl.textContent = `Acces protejat pentru ${roleLabel || 'personal autorizat'} (${allowedRoles.join(', ')}).`;
+  }
+
+  let hasBootstrapped = false;
+
+  function showGateError(msg, showSwitch = false) {
+    const errEl = document.getElementById('role-gate-error');
+    const switchBtn = document.getElementById('role-gate-switch-btn');
+    if (errEl) {
+      errEl.textContent = msg || '';
+      errEl.style.display = msg ? 'block' : 'none';
+    }
+    if (switchBtn) {
+      switchBtn.style.display = showSwitch ? 'inline-flex' : 'none';
+    }
+  }
+
+  function updateNavbarUserBadge(session) {
+    const nav = document.querySelector('.nav-links');
+    if (!nav) return;
+    let pill = document.getElementById('staff-role-pill');
+    let logoutBtn = document.getElementById('staff-logout-btn');
+    if (!pill) {
+      pill = document.createElement('span');
+      pill.id = 'staff-role-pill';
+      pill.className = 'badge badge-info';
+      nav.prepend(pill);
+    }
+    if (!logoutBtn) {
+      logoutBtn = document.createElement('button');
+      logoutBtn.id = 'staff-logout-btn';
+      logoutBtn.type = 'button';
+      logoutBtn.className = 'btn btn-secondary';
+      logoutBtn.style.cssText = 'min-height:44px; padding:8px 12px; font-size:13px;';
+      logoutBtn.textContent = '🚪 Ieșire';
+      logoutBtn.onclick = logoutStaffSession;
+      nav.appendChild(logoutBtn);
+    }
+    if (session && session.authenticated) {
+      pill.textContent = `👤 ${session.username} (${session.role})`;
+      pill.style.display = 'inline-flex';
+      logoutBtn.style.display = 'inline-flex';
+    } else {
+      pill.style.display = 'none';
+      logoutBtn.style.display = 'none';
+    }
+  }
+
+  async function verifySession() {
+    try {
+      const res = await fetch('/api/auth/session');
+      const data = await res.json();
+      if (data.success && data.authenticated) {
+        if (allowedRoles.includes(data.role)) {
+          gateEl.style.display = 'none';
+          if (mainEl) mainEl.style.display = '';
+          showGateError('', false);
+          updateNavbarUserBadge(data);
+          if (!hasBootstrapped) {
+            hasBootstrapped = true;
+            if (typeof onAuthenticated === 'function') onAuthenticated(data);
+          }
+          return;
+        }
+        if (mainEl) mainEl.style.display = 'none';
+        gateEl.style.display = 'flex';
+        updateNavbarUserBadge(data);
+        showGateError(`Acces restricționat (403): contul "${data.username}" are rolul "${data.role}", iar acest ecran necesită unul dintre rolurile: ${allowedRoles.join(', ')}.`, true);
+        return;
+      }
+      if (mainEl) mainEl.style.display = 'none';
+      gateEl.style.display = 'flex';
+      updateNavbarUserBadge(null);
+      if (data && data.configured === false && data.staff_configured === false) {
+        showGateError('Nu există conturi configurate pe server. Setați STAFF_PASSWORD / ADMIN_PASSWORD sau creați conturi din Admin.', false);
+      } else {
+        showGateError('', false);
+      }
+    } catch {
+      if (mainEl) mainEl.style.display = 'none';
+      gateEl.style.display = 'flex';
+      showGateError('Nu s-a putut verifica sesiunea pe server.', false);
+    }
+  }
+
+  window._onRoleAuthRejected = () => {
+    hasBootstrapped = false;
+    verifySession();
+  };
+
+  const form = document.getElementById('role-gate-form');
+  if (form && !form.dataset.bound) {
+    form.dataset.bound = '1';
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      showGateError('', false);
+      const username = (document.getElementById('role-gate-username').value || '').trim();
+      const password = document.getElementById('role-gate-password').value || '';
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+          document.getElementById('role-gate-password').value = '';
+          await verifySession();
+        } else {
+          showGateError(data.error || 'Autentificare eșuată.', false);
+        }
+      } catch {
+        showGateError('Eroare de rețea la autentificare.', false);
+      }
+    });
+  }
+
+  if (mainEl) mainEl.style.display = 'none';
+  verifySession();
 }
 
 // 1. Gestiune Temă

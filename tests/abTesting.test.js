@@ -23,9 +23,16 @@ const seedDatabase = require('../src/db/seed');
 describe('A/B Testing Module (extras_upsell_v1)', () => {
   let server;
   let baseUrl;
+  let adminCookie = '';
+  const testPass = ['ab', 'pass', '2026'].join('-');
+  const prevAdminUser = process.env.ADMIN_USERNAME;
+  const prevAdminPass = process.env.ADMIN_PASSWORD;
 
   before(async () => {
     seedDatabase(TEST_DB);
+    process.env.ADMIN_USERNAME = 'admin_ab';
+    process.env.ADMIN_PASSWORD = testPass;
+
     await new Promise((resolve) => {
       server = app.listen(0, () => {
         const port = server.address().port;
@@ -33,10 +40,23 @@ describe('A/B Testing Module (extras_upsell_v1)', () => {
         resolve();
       });
     });
+
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin_ab', password: testPass })
+    });
+    const rawCookie = loginRes.headers.get('set-cookie') || '';
+    const m = /kt_admin_session=([^;]+)/.exec(rawCookie);
+    adminCookie = m ? `kt_admin_session=${m[1]}` : '';
   });
 
   after(async () => {
     delete process.env.STAFF_ACCESS_TOKEN;
+    if (prevAdminUser === undefined) delete process.env.ADMIN_USERNAME;
+    else process.env.ADMIN_USERNAME = prevAdminUser;
+    if (prevAdminPass === undefined) delete process.env.ADMIN_PASSWORD;
+    else process.env.ADMIN_PASSWORD = prevAdminPass;
     if (server) {
       await new Promise((resolve) => server.close(resolve));
     }
@@ -149,7 +169,12 @@ describe('A/B Testing Module (extras_upsell_v1)', () => {
       });
     }
 
-    const resStats = await fetch(`${baseUrl}/api/ab/results?experiment=extras_upsell_v1`);
+    const unauthStats = await fetch(`${baseUrl}/api/ab/results?experiment=extras_upsell_v1`);
+    assert.equal(unauthStats.status, 401);
+
+    const resStats = await fetch(`${baseUrl}/api/ab/results?experiment=extras_upsell_v1`, {
+      headers: { Cookie: adminCookie }
+    });
     assert.equal(resStats.status, 200);
     const stats = await resStats.json();
     assert.equal(stats.success, true);

@@ -29,7 +29,15 @@ function isHourInRange(hour, startHour, endHour) {
   return hour >= startHour || hour < endHour;
 }
 
+function isDayInActiveDays(dayOfWeek, activeDays) {
+  if (!Array.isArray(activeDays) || activeDays.length === 0) return true;
+  return activeDays.includes(dayOfWeek);
+}
+
 function normalizeOffer(row) {
+  const parsedDays = parseJsonArray(row.active_days)
+    .map(d => Number(d))
+    .filter(d => Number.isInteger(d) && d >= 0 && d <= 6);
   return {
     id: row.id,
     name: row.name,
@@ -40,6 +48,7 @@ function normalizeOffer(row) {
     discount_percent: Number(row.discount_percent || 0),
     start_hour: row.start_hour === null || row.start_hour === undefined ? null : Number(row.start_hour),
     end_hour: row.end_hour === null || row.end_hour === undefined ? null : Number(row.end_hour),
+    active_days: parsedDays.length > 0 ? parsedDays : [0, 1, 2, 3, 4, 5, 6],
     active: Number(row.active) === 1 || row.active === true ? 1 : 0
   };
 }
@@ -50,20 +59,23 @@ function matchesDish(offer, dish) {
   return byDish || byCat;
 }
 
-function computeOfferDiscount(offer, dishPrice, quantity, hour) {
+function computeOfferDiscount(offer, dishPrice, quantity, hour, dayOfWeek) {
   if (offer.type === 'happy_hour') {
+    if (!isDayInActiveDays(dayOfWeek, offer.active_days)) return 0;
     if (!isHourInRange(hour, offer.start_hour, offer.end_hour)) return 0;
     if (offer.discount_percent <= 0) return 0;
     return round2(dishPrice * quantity * (offer.discount_percent / 100));
   }
 
   if (offer.type === 'two_plus_one') {
+    if (!isDayInActiveDays(dayOfWeek, offer.active_days)) return 0;
     if (quantity < 3) return 0;
     const freeUnits = Math.floor(quantity / 3);
     return round2(freeUnits * dishPrice);
   }
 
   if (offer.type === 'category_percent') {
+    if (!isDayInActiveDays(dayOfWeek, offer.active_days)) return 0;
     if (offer.discount_percent <= 0) return 0;
     return round2(dishPrice * quantity * (offer.discount_percent / 100));
   }
@@ -86,6 +98,7 @@ class OfferService {
   static evaluateItemOffer({ dish, quantity, extrasTotalPerUnit = 0, offers = [], now = new Date() }) {
     const evalDate = now instanceof Date ? now : new Date(now);
     const hour = evalDate.getHours();
+    const dayOfWeek = evalDate.getDay();
     const dishBaseSubtotal = round2(Number(dish.price) * quantity);
     const extrasSubtotal = round2(Number(extrasTotalPerUnit) * quantity);
     const baseSubtotal = round2(dishBaseSubtotal + extrasSubtotal);
@@ -95,7 +108,7 @@ class OfferService {
       const offer = normalizeOffer(rawOffer);
       if (offer.active !== 1) continue;
       if (!matchesDish(offer, dish)) continue;
-      const discountAmount = computeOfferDiscount(offer, Number(dish.price), quantity, hour);
+      const discountAmount = computeOfferDiscount(offer, Number(dish.price), quantity, hour, dayOfWeek);
       if (discountAmount > 0) {
         eligible.push({
           id: offer.id,
@@ -180,9 +193,11 @@ class OfferService {
   static annotateOffersStatus(offers = [], now = new Date()) {
     const evalDate = now instanceof Date ? now : new Date(now);
     const hour = evalDate.getHours();
+    const dayOfWeek = evalDate.getDay();
     return offers.map(raw => {
       const o = normalizeOffer(raw);
-      const isCurrentlyActive = o.active === 1 && (
+      const dayOk = isDayInActiveDays(dayOfWeek, o.active_days);
+      const isCurrentlyActive = o.active === 1 && dayOk && (
         o.type !== 'happy_hour' || isHourInRange(hour, o.start_hour, o.end_hour)
       );
       return {

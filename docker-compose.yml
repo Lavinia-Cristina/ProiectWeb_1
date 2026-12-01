@@ -10,6 +10,8 @@ services:
       DB_PATH: "/app/data/restaurant.db"
       ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      STAFF_USERNAME: "${STAFF_USERNAME:-staff}"
+      STAFF_PASSWORD: "${STAFF_PASSWORD:-}"
       SESSION_SECRET: "${SESSION_SECRET:-}"
       BASE_URL: "${BASE_URL:-}"
       STAFF_ACCESS_TOKEN: "${STAFF_ACCESS_TOKEN:-}"

@@ -206,6 +206,55 @@
       border-color: var(--color-primary);
     }
 
+    /* Filtre rapide Alergeni & Dietă (combinabile cu căutare și categorii) */
+    .diet-filters-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: var(--space-xs) var(--space-lg);
+      background: var(--color-surface-subtle);
+      border-bottom: 1px solid var(--color-border);
+      flex-wrap: wrap;
+    }
+    .diet-filter-btn {
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: var(--radius-full);
+      border: 1px solid var(--color-border);
+      background: var(--color-surface);
+      color: var(--color-text);
+      font-size: 13px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      user-select: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all var(--transition-fast);
+    }
+    .diet-filter-btn.active {
+      background: var(--color-success);
+      color: #ffffff;
+      border-color: var(--color-success);
+    }
+    .diet-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: var(--radius-full);
+      background: #e8f5e9;
+      color: var(--color-success);
+      border: 1px solid var(--color-success);
+    }
+    [data-theme="dark"] .diet-badge {
+      background: #1e3a29;
+      color: var(--color-success);
+    }
+
     /* Container Meniu & Grilă Kiosk */
     .menu-content {
       padding: var(--space-lg);
@@ -499,6 +548,17 @@
       <nav class="category-tabs" id="categories-tabs-nav" aria-label="Categorii Meniu">
         <!-- Populat dinamic -->
       </nav>
+
+      <!-- Filtre Rapide Alergeni & Dietă -->
+      <div class="diet-filters-bar" aria-label="Filtre alergeni și dietă">
+        <span style="font-size:12px; font-weight:700; color:var(--color-text-muted); text-transform:uppercase;">Filtre dietă:</span>
+        <button type="button" class="diet-filter-btn" id="filter-gluten-free" aria-pressed="false" onclick="toggleDietFilter('gluten_free', this)">🌾 Fără gluten</button>
+        <button type="button" class="diet-filter-btn" id="filter-lactose-free" aria-pressed="false" onclick="toggleDietFilter('lactose_free', this)">🥛 Fără lactoză</button>
+        <button type="button" class="diet-filter-btn" id="filter-egg-free" aria-pressed="false" onclick="toggleDietFilter('egg_free', this)">🥚 Fără ouă</button>
+        <button type="button" class="diet-filter-btn" id="filter-vegetarian" aria-pressed="false" onclick="toggleDietFilter('vegetarian', this)">🥗 Vegetarian / Post</button>
+        <button type="button" class="diet-filter-btn" id="filter-reset-btn" style="display:none; border-color:var(--color-primary); color:var(--color-primary);" onclick="resetDietFilters()">✕ Resetează</button>
+        <span id="menu-results-count" class="badge badge-info" style="margin-left:auto;"></span>
+      </div>
     </div>
 
     <!-- Rezervări Temporare Active (10 min) pentru Masa Curentă -->
@@ -647,6 +707,9 @@
             <button type="button" class="btn btn-secondary" onclick="changeOrderQty(1)" aria-label="Crește numărul de porții" style="width:54px; height:54px; min-height:54px; padding:0; font-size:24px; font-weight:700;">+</button>
           </div>
         </div>
+
+        <!-- Avertizare disponibilitate exclusiv "Fără <ingredient>" -->
+        <div id="order-modal-forced-omit-banner" style="display:none; padding:10px 14px; border-radius:var(--radius-md); background:var(--color-surface-subtle); border:2px solid var(--color-warning); font-size:13px; font-weight:700; color:var(--color-warning);"></div>
 
         <!-- Modificatori "Fără" (ingrediente secundare opționale) -->
         <div id="order-modal-omit-section" style="display:none;">
@@ -855,6 +918,35 @@
     let allergensGuide = [];
     let currentCategory = 'all';
     let currentPendingReservations = [];
+    const activeDietFilters = {
+      gluten_free: false,
+      lactose_free: false,
+      egg_free: false,
+      vegetarian: false
+    };
+
+    function toggleDietFilter(key, btnEl) {
+      activeDietFilters[key] = !activeDietFilters[key];
+      if (btnEl) {
+        btnEl.classList.toggle('active', activeDietFilters[key]);
+        btnEl.setAttribute('aria-pressed', activeDietFilters[key] ? 'true' : 'false');
+      }
+      const anyActive = Object.values(activeDietFilters).some(Boolean);
+      const resetBtn = document.getElementById('filter-reset-btn');
+      if (resetBtn) resetBtn.style.display = anyActive ? 'inline-flex' : 'none';
+      filterMenu();
+    }
+
+    function resetDietFilters() {
+      for (const k of Object.keys(activeDietFilters)) activeDietFilters[k] = false;
+      document.querySelectorAll('.diet-filter-btn[aria-pressed]').forEach(b => {
+        b.classList.remove('active');
+        b.setAttribute('aria-pressed', 'false');
+      });
+      const resetBtn = document.getElementById('filter-reset-btn');
+      if (resetBtn) resetBtn.style.display = 'none';
+      filterMenu();
+    }
 
     async function initClientMenu() {
       await Promise.all([loadAllergens(), loadMenu()]);
@@ -881,8 +973,9 @@
         if (data.success) {
           allExtrasData = data.extras || [];
           allOffersData = data.offers || [];
-          const nextSignature = data.menu.map(d => `${d.id}:${d.is_available ? 1 : 0}:${d.price}:${d.max_portions}`).join('|')
-            + '::' + allOffersData.map(o => `${o.id}:${o.currently_active ? 1 : 0}`).join(',');
+          const nextSignature = data.menu.map(d => `${d.id}:${d.is_available ? 1 : 0}:${d.standard_available ? 1 : 0}:${d.price}:${d.max_portions}`).join('|')
+            + '::' + allOffersData.map(o => `${o.id}:${o.currently_active ? 1 : 0}`).join(',')
+            + '::' + allExtrasData.map(e => `${e.id}:${e.current_stock >= e.quantity ? 1 : 0}`).join(',');
           allMenuData = data.menu;
           if (nextSignature !== lastMenuSignature) {
             lastMenuSignature = nextSignature;
@@ -930,6 +1023,21 @@
           (d.weight && d.weight.toLowerCase().includes(searchTxt))
         );
       }
+      if (activeDietFilters.gluten_free) {
+        filtered = filtered.filter(d => d.dietary_tags ? d.dietary_tags.gluten_free : !(d.allergens || []).includes(1));
+      }
+      if (activeDietFilters.lactose_free) {
+        filtered = filtered.filter(d => d.dietary_tags ? d.dietary_tags.lactose_free : !(d.allergens || []).includes(7));
+      }
+      if (activeDietFilters.egg_free) {
+        filtered = filtered.filter(d => d.dietary_tags ? d.dietary_tags.egg_free : !(d.allergens || []).includes(3));
+      }
+      if (activeDietFilters.vegetarian) {
+        filtered = filtered.filter(d => d.dietary_tags && d.dietary_tags.vegetarian);
+      }
+
+      const countEl = document.getElementById('menu-results-count');
+      if (countEl) countEl.textContent = `${filtered.length} preparate`;
 
       renderDishes(filtered);
     }
@@ -992,9 +1100,14 @@
             `;
           }
 
-          const stockHtml = dish.is_available
-            ? `<span class="stock-tag"><span>✓</span> Disponibil</span>`
-            : `<span class="stock-tag out"><span>✕</span> Indisponibil momentan</span>`;
+          const isOmitOnly = dish.is_available && dish.standard_available === false && dish.requires_omit;
+          const omitNames = (dish.required_omit_ingredients || []).map(o => o.name).join(', ');
+
+          const stockHtml = !dish.is_available
+            ? `<span class="stock-tag out"><span>✕</span> Indisponibil momentan</span>`
+            : (isOmitOnly
+              ? `<span class="stock-tag" style="color:var(--color-warning);"><span>⚠️</span> Disponibil doar „Fără ${escapeHtml(omitNames)}”</span>`
+              : `<span class="stock-tag"><span>✓</span> Disponibil</span>`);
 
           const matchingOffer = allOffersData.find(o =>
             o.currently_active && ((o.target_dish_ids || []).includes(dish.id) || (o.target_categories || []).includes(dish.category))
@@ -1003,15 +1116,22 @@
             ? `<div style="margin-top:4px;"><span class="badge badge-info" style="font-size:10px;">🏷️ ${escapeHtml(matchingOffer.name)}</span></div>`
             : '';
 
+          const dietBadgeHtml = (dish.dietary_tags && dish.dietary_tags.fasting)
+            ? `<span class="diet-badge">🌱 De post</span>`
+            : ((dish.dietary_tags && dish.dietary_tags.vegetarian) ? `<span class="diet-badge">🥗 Vegetarian</span>` : '');
+
           const actionBtn = dish.is_available
-            ? `<button class="btn btn-secondary" style="min-height:48px; padding:10px 16px; font-size:14px;" onclick="openOrderModal(this.dataset.dishId)" data-dish-id="${escapeHtml(dish.id)}">+ Comandă la Masă</button>`
+            ? `<button class="btn btn-secondary" style="min-height:48px; padding:10px 16px; font-size:14px;" onclick="openOrderModal(this.dataset.dishId)" data-dish-id="${escapeHtml(dish.id)}">${isOmitOnly ? `+ Comandă (Fără ${escapeHtml(omitNames)})` : '+ Comandă la Masă'}</button>`
             : `<button class="btn btn-secondary" disabled style="min-height:48px; padding:10px 16px; font-size:14px; opacity:0.5;">Stoc epuizat</button>`;
 
           card.innerHTML = `
             <div class="dish-header">
               <div class="dish-title-group">
                 <h3 class="dish-name">${escapeHtml(dish.name)}</h3>
-                ${weightDisplay ? `<div class="dish-weight-badge">${weightDisplay}</div>` : ''}
+                <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                  ${weightDisplay ? `<div class="dish-weight-badge">${weightDisplay}</div>` : ''}
+                  ${dietBadgeHtml}
+                </div>
                 ${offerBadgeHtml}
               </div>
               <div class="dish-price-box">
@@ -1166,24 +1286,36 @@
       document.getElementById('order-modal-qty').textContent = currentOrderQty;
       document.getElementById('order-modal-table-label').textContent = `Masa ${tableNumber}`;
 
-      // Populează modificatorii "fără" (doar dacă preparatul are ingrediente secundare configurate)
+      // Populează modificatorii "fără" (inclusiv blocare obligatorie dacă ingredientul secundar are stoc 0)
+      const omitBanner = document.getElementById('order-modal-forced-omit-banner');
       const omitSection = document.getElementById('order-modal-omit-section');
       const omitList = document.getElementById('order-modal-omit-list');
       omitList.innerHTML = '';
       const removable = dish.removable_ingredients || [];
+      const isOmitOnly = dish.standard_available === false && dish.requires_omit;
+      if (omitBanner) {
+        if (isOmitOnly) {
+          const omitNames = (dish.required_omit_ingredients || []).map(o => o.name).join(', ');
+          omitBanner.textContent = `⚠️ Varianta standard este indisponibilă (stoc 0). Preparatul poate fi comandat doar în varianta „Fără ${omitNames}”.`;
+          omitBanner.style.display = 'block';
+        } else {
+          omitBanner.style.display = 'none';
+        }
+      }
       if (removable.length === 0) {
         omitSection.style.display = 'none';
       } else {
         omitSection.style.display = 'block';
         removable.forEach(ing => {
+          const forcedOmit = ing.in_stock === false;
           const label = document.createElement('label');
           label.className = 'extra-option-card';
           label.innerHTML = `
             <div style="display:flex; align-items:center; gap:8px;">
-              <input type="checkbox" value="${escapeHtml(ing.ingredient_id)}" onchange="updateOrderModalTotal()" style="cursor:pointer; width:16px; height:16px;">
+              <input type="checkbox" value="${escapeHtml(ing.ingredient_id)}" ${forcedOmit ? 'checked disabled data-forced-omit="1"' : ''} onchange="updateOrderModalTotal()" style="cursor:pointer; width:20px; height:20px;">
               <span>Fără ${escapeHtml(ing.name)}</span>
             </div>
-            <span style="font-size:11px; color:var(--color-text-muted);">Nu consumă stoc</span>
+            <span style="font-size:11px; color:${forcedOmit ? 'var(--color-warning)' : 'var(--color-text-muted)'}; font-weight:${forcedOmit ? '700' : '500'};">${forcedOmit ? 'Stoc 0 — obligatoriu „Fără”' : 'Nu consumă stoc'}</span>
           `;
           omitList.appendChild(label);
         });
@@ -1215,12 +1347,14 @@
 
         orderedExtras.forEach(ex => {
           const isRec = isVariantB && recommendedIds.has(ex.id);
+          const inStock = Number(ex.current_stock || 0) >= Number(ex.quantity || 1);
           const label = document.createElement('label');
           label.className = `extra-option-card ${isRec ? 'extra-option-recommended' : ''}`;
+          if (!inStock) label.style.opacity = '0.55';
           label.innerHTML = `
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <input type="checkbox" value="${escapeHtml(ex.id)}" data-price="${Number(ex.price)}" onchange="updateOrderModalTotal()" style="cursor:pointer; width:16px; height:16px;">
-              <span>${escapeHtml(ex.name)}</span>
+              <input type="checkbox" value="${escapeHtml(ex.id)}" data-price="${Number(ex.price)}" ${!inStock ? 'disabled' : ''} onchange="updateOrderModalTotal()" style="cursor:pointer; width:20px; height:20px;">
+              <span>${escapeHtml(ex.name)}${!inStock ? ' (Stoc epuizat)' : ''}</span>
               ${isRec ? '<span class="extra-rec-badge">★ Recomandat</span>' : ''}
             </div>
             <span style="font-weight:700; color:var(--color-primary); font-size:12px; white-space:nowrap;">+${Number(ex.price).toFixed(2).replace('.', ',')} lei</span>

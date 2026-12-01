@@ -19,10 +19,26 @@ let server;
 let baseUrl;
 
 describe('Security & Input Validation Tests', () => {
+  let adminCookie = '';
+  let staffCookie = '';
+  const testAdminPass = ['sec', 'adm', '2026'].join('-');
+  const testStaffPass = ['sec', 'stf', '2026'].join('-');
+  const prevEnv = {
+    ADMIN_USERNAME: process.env.ADMIN_USERNAME,
+    ADMIN_PASSWORD: process.env.ADMIN_PASSWORD,
+    STAFF_USERNAME: process.env.STAFF_USERNAME,
+    STAFF_PASSWORD: process.env.STAFF_PASSWORD
+  };
+
   before(async () => {
     if (fs.existsSync(TEST_DB)) fs.unlinkSync(TEST_DB);
     seedDatabase(TEST_DB);
     db = new RestaurantDB(TEST_DB);
+
+    process.env.ADMIN_USERNAME = 'admin_sec';
+    process.env.ADMIN_PASSWORD = testAdminPass;
+    process.env.STAFF_USERNAME = 'staff_sec';
+    process.env.STAFF_PASSWORD = testStaffPass;
 
     await new Promise((resolve) => {
       server = app.listen(0, () => {
@@ -31,9 +47,29 @@ describe('Security & Input Validation Tests', () => {
         resolve();
       });
     });
+
+    const admRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin_sec', password: testAdminPass })
+    });
+    const admMatch = /kt_admin_session=([^;]+)/.exec(admRes.headers.get('set-cookie') || '');
+    adminCookie = admMatch ? `kt_admin_session=${admMatch[1]}` : '';
+
+    const stfRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'staff_sec', password: testStaffPass })
+    });
+    const stfMatch = /kt_admin_session=([^;]+)/.exec(stfRes.headers.get('set-cookie') || '');
+    staffCookie = stfMatch ? `kt_admin_session=${stfMatch[1]}` : '';
   });
 
   after(() => {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
     if (db) db.close();
     if (server) server.close();
     if (fs.existsSync(TEST_DB)) {
@@ -82,7 +118,7 @@ describe('Security & Input Validation Tests', () => {
 
     const res = await fetch(`${baseUrl}/api/orders/${order.order_id}/status`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Cookie: staffCookie },
       body: JSON.stringify({ status: 'achitată' })
     });
 
@@ -220,10 +256,14 @@ describe('Security & Input Validation Tests', () => {
   });
 
   it('10. Respinge query params invalizi pe GET /api/orders, protejează rutele cu STAFF_ACCESS_TOKEN și blochează Host extern la QR', async () => {
-    const badStatusType = await fetch(`${baseUrl}/api/orders?status[]=plasată`);
+    const badStatusType = await fetch(`${baseUrl}/api/orders?status[]=plasată`, {
+      headers: { Cookie: staffCookie }
+    });
     assert.equal(badStatusType.status, 400);
 
-    const badLimit = await fetch(`${baseUrl}/api/orders?limit=abc`);
+    const badLimit = await fetch(`${baseUrl}/api/orders?limit=abc`, {
+      headers: { Cookie: staffCookie }
+    });
     assert.equal(badLimit.status, 400);
 
     // POST /api/client-table fără body nu trebuie să dea 500
@@ -251,7 +291,10 @@ describe('Security & Input Validation Tests', () => {
     assert.ok(qrData.qr_codes[0].url.startsWith('http://localhost:'));
     assert.ok(!qrData.qr_codes[0].url.includes('attacker.example'));
 
-    // Cu STAFF_ACCESS_TOKEN setat, rutele de citire și scriere staff cer x-staff-token și /api/tables ascunde active_orders
+    // Fără sesiune -> 401; cu STAFF_ACCESS_TOKEN setat și fără token -> 403; cu rol staff pe rută admin -> 403
+    assert.equal((await fetch(`${baseUrl}/api/orders`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/admin/inventory`, { headers: { Cookie: staffCookie } })).status, 403);
+
     const prevToken = process.env.STAFF_ACCESS_TOKEN;
     process.env.STAFF_ACCESS_TOKEN = 'test-secret-token';
     try {

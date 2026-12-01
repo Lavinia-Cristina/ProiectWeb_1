@@ -8,6 +8,7 @@
  * - D-004: Calcul autoritar al prețurilor pe server și protecție anti-fraudă
  * - D-005 (înlocuit de D-007): Generare server-side QR codes și Note de Plată PDF
  * - D-006, D-008 (înlocuite de D-009): Plată cu cardul și numerar exclusiv prin Casier, marcare automată Încasat la generarea Notei de Plată și interfață Kiosk touch
+ * - D-010 & PATTERN-005: Autentificare și autorizare RBAC cu cookie HttpOnly pe server pentru personal/admin; acces public fără cont pentru Client
  * - PATTERN-001: Rutare directă fără formulare blocante de autentificare
  * - PATTERN-002 & PATTERN-003: Alerte KDS în 2 trepte și prioritizare comenzi
  */
@@ -72,21 +73,14 @@ function setQrCacheHeader(res) {
   res.setHeader('Cache-Control', process.env.BASE_URL ? 'public, max-age=3600' : 'private, no-store');
 }
 
-// Guard opțional pentru rutele de personal/admin când aplicația este expusă în rețea (păstrează PATTERN-001 în demo local)
+// Guard suplimentar opțional cu token static API; autentificarea principală se face prin sesiune cookie HttpOnly (D-010)
 function hasValidStaffToken(req) {
   const configuredToken = process.env.STAFF_ACCESS_TOKEN;
-  if (!configuredToken) return true;
+  if (!configuredToken) return false;
   const supplied = req.get('x-staff-token') || '';
   const a = crypto.createHash('sha256').update(String(supplied)).digest();
   const b = crypto.createHash('sha256').update(String(configuredToken)).digest();
   return Boolean(supplied) && crypto.timingSafeEqual(a, b);
-}
-
-function requireStaffAccess(req, res, next) {
-  if (!hasValidStaffToken(req) && !verifyAdminSessionCookie(req)) {
-    return res.status(403).json({ success: false, error: 'Acces restricționat personalului autorizat.' });
-  }
-  return next();
 }
 
 const ADMIN_SESSION_COOKIE = 'kt_admin_session';
@@ -109,10 +103,11 @@ function parseCookies(req) {
   return cookies;
 }
 
-function signAdminSession(username) {
+function signAdminSession(username, role = 'admin') {
   const secret = db.getOrCreateSessionSecret();
   const payload = Buffer.from(JSON.stringify({
     u: username,
+    r: role,
     exp: Date.now() + ADMIN_SESSION_TTL_MS
   }), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
@@ -138,7 +133,7 @@ function verifyAdminSessionCookie(req) {
     if (!decoded || !decoded.u || typeof decoded.exp !== 'number' || decoded.exp < Date.now()) {
       return null;
     }
-    return { username: decoded.u, exp: decoded.exp };
+    return { username: decoded.u, role: decoded.r || 'admin', exp: decoded.exp };
   } catch {
     return null;
   }
@@ -158,18 +153,34 @@ function clearAdminSessionCookie(res) {
   );
 }
 
-function requireAdminSession(req, res, next) {
-  const session = verifyAdminSessionCookie(req);
-  if (session) {
-    req.adminUser = session.username;
-    return next();
-  }
-  if (process.env.STAFF_ACCESS_TOKEN && hasValidStaffToken(req)) {
-    req.adminUser = 'staff-token';
-    return next();
-  }
-  return res.status(401).json({ success: false, error: 'Autentificare administrator necesară.' });
+function requireRoles(...allowedRoles) {
+  return (req, res, next) => {
+    const session = verifyAdminSessionCookie(req);
+    if (session) {
+      if (!allowedRoles.includes(session.role)) {
+        return res.status(403).json({
+          success: false,
+          error: `Permisiuni insuficiente pentru rolul "${session.role}".`
+        });
+      }
+      req.user = session;
+      req.adminUser = session.username;
+      return next();
+    }
+    if (process.env.STAFF_ACCESS_TOKEN) {
+      if (hasValidStaffToken(req)) {
+        req.user = { username: 'staff-token', role: 'admin' };
+        req.adminUser = 'staff-token';
+        return next();
+      }
+      return res.status(403).json({ success: false, error: 'Acces restricționat personalului autorizat.' });
+    }
+    return res.status(401).json({ success: false, error: 'Autentificare necesară.' });
+  };
 }
+
+const requireStaffAccess = requireRoles('admin', 'staff', 'ospatar', 'bucatar', 'casier');
+const requireAdminSession = requireRoles('admin');
 
 function escapeCsvCell(value) {
   let str = String(value ?? '').replace(/\r?\n/g, ' ');
@@ -390,20 +401,28 @@ app.get('/api/stats', (req, res) => {
 app.get('/api/tables', (req, res) => {
   try {
     const tables = db.getTables();
-    if (!hasValidStaffToken(req)) {
-      if (req.query.staff === '1') {
-        return res.status(403).json({ success: false, error: 'Acces restricționat personalului autorizat.' });
+    if (req.query.staff === '1') {
+      const session = verifyAdminSessionCookie(req);
+      const tokenOk = hasValidStaffToken(req);
+      if (!session && !tokenOk) {
+        if (process.env.STAFF_ACCESS_TOKEN) {
+          return res.status(403).json({ success: false, error: 'Acces restricționat personalului autorizat.' });
+        }
+        return res.status(401).json({ success: false, error: 'Autentificare necesară pentru datele operaționale.' });
       }
-      const sanitized = tables.map(({ table_number, status, qr_code_url, bill_requested_method, bill_requested_at }) => ({
-        table_number,
-        status,
-        qr_code_url,
-        bill_requested_method: bill_requested_method || null,
-        bill_requested_at: bill_requested_at || null
-      }));
-      return res.json({ success: true, tables: sanitized });
+      if (session && !['admin', 'staff', 'ospatar', 'bucatar', 'casier'].includes(session.role)) {
+        return res.status(403).json({ success: false, error: 'Permisiuni insuficiente.' });
+      }
+      return res.json({ success: true, tables });
     }
-    res.json({ success: true, tables });
+    const sanitized = tables.map(({ table_number, status, qr_code_url, bill_requested_method, bill_requested_at }) => ({
+      table_number,
+      status,
+      qr_code_url,
+      bill_requested_method: bill_requested_method || null,
+      bill_requested_at: bill_requested_at || null
+    }));
+    return res.json({ success: true, tables: sanitized });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -424,7 +443,7 @@ app.post('/api/tables/:table_number/request-bill', (req, res) => {
   }
 });
 
-app.post('/api/tables/:table_number/status', requireStaffAccess, (req, res) => {
+app.post('/api/tables/:table_number/status', requireRoles('admin', 'staff', 'ospatar'), (req, res) => {
   try {
     const tableNumber = Number(req.params.table_number);
     if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 12) {
@@ -718,10 +737,16 @@ app.post('/api/orders/:id/cancel', (req, res) => {
   }
 });
 
-app.post('/api/orders/:id/status', requireStaffAccess, (req, res) => {
+app.post('/api/orders/:id/status', requireRoles('admin', 'staff', 'ospatar', 'bucatar'), (req, res) => {
   try {
     const orderId = req.params.id;
     const { status } = req.body;
+    if (req.user && req.user.role === 'ospatar' && status !== 'servită') {
+      return res.status(403).json({ success: false, error: 'Rolul ospătar poate marca doar starea "servită".' });
+    }
+    if (req.user && req.user.role === 'bucatar' && !['în preparare', 'gata'].includes(status)) {
+      return res.status(403).json({ success: false, error: 'Rolul bucătar poate marca doar stările "în preparare" și "gata".' });
+    }
     if (status === 'achitată') {
       return res.status(400).json({ success: false, error: "Starea 'achitată' poate fi stabilită doar prin încasarea la casă (/api/payments)." });
     }
@@ -794,7 +819,7 @@ app.post('/api/payments/online', (req, res) => {
   });
 });
 
-app.post('/api/payments', requireStaffAccess, async (req, res) => {
+app.post('/api/payments', requireRoles('admin', 'staff', 'casier'), async (req, res) => {
   try {
     const { table_number, payment_method, card_last4 } = req.body || {};
     const tableNum = Number(table_number);
@@ -809,7 +834,7 @@ app.post('/api/payments', requireStaffAccess, async (req, res) => {
 });
 
 // Obținere istoric plăți / note de plată emise (folosit de Admin)
-app.get('/api/payments', requireStaffAccess, (req, res) => {
+app.get('/api/payments', requireRoles('admin', 'staff', 'casier'), (req, res) => {
   try {
     const payments = db.getPayments(50);
     const formatted = payments.map(p => ({
@@ -883,17 +908,68 @@ app.get('/api/qr-all', async (req, res) => {
 });
 
 // ==========================================
-// 7. RUTE ADMIN, AUTENTIFICARE, ISTORIC & STOCURI
+// 7. RUTE ADMIN, AUTENTIFICARE RBAC, RAPORT ZILNIC, ISTORIC & STOCURI
 // ==========================================
-app.get('/api/admin/session', (req, res) => {
+function buildSessionPayload(req) {
   const session = verifyAdminSessionCookie(req);
-  const configured = Boolean(process.env.ADMIN_PASSWORD || db.hasAdminUsers());
-  res.json({
+  const adminConfigured = Boolean(process.env.ADMIN_PASSWORD || db.hasAdminUsers());
+  const staffConfigured = Boolean(
+    process.env.STAFF_PASSWORD ||
+    db.hasUsersByRole('staff') ||
+    db.hasUsersByRole('ospatar') ||
+    db.hasUsersByRole('bucatar') ||
+    db.hasUsersByRole('casier')
+  );
+  return {
     success: true,
     authenticated: Boolean(session),
     username: session ? session.username : null,
-    configured
-  });
+    role: session ? session.role : null,
+    configured: adminConfigured,
+    staff_configured: staffConfigured
+  };
+}
+
+app.get('/api/auth/session', (req, res) => {
+  res.json(buildSessionPayload(req));
+});
+
+app.get('/api/admin/session', (req, res) => {
+  res.json(buildSessionPayload(req));
+});
+
+app.post('/api/auth/login', (req, res) => {
+  try {
+    const { username, password } = req.body || {};
+    const cleanUser = String(username || '').trim();
+    if (!cleanUser || !password) {
+      return res.status(400).json({ success: false, error: 'Introduceți numele și parola.' });
+    }
+    const hasAnyConfigured = Boolean(
+      process.env.ADMIN_PASSWORD ||
+      process.env.STAFF_PASSWORD ||
+      db.hasAdminUsers() ||
+      db.hasUsersByRole('staff') ||
+      db.hasUsersByRole('ospatar') ||
+      db.hasUsersByRole('bucatar') ||
+      db.hasUsersByRole('casier')
+    );
+    if (!hasAnyConfigured) {
+      return res.status(503).json({
+        success: false,
+        error: 'Nu există conturi configurate. Setați ADMIN_PASSWORD / STAFF_PASSWORD sau creați conturi din Admin.'
+      });
+    }
+    const user = db.verifyUserCredentials(cleanUser, String(password));
+    if (!user) {
+      return res.status(401).json({ success: false, error: 'Nume sau parolă incorectă.' });
+    }
+    const token = signAdminSession(user.username, user.role);
+    setAdminSessionCookie(res, token);
+    res.json({ success: true, authenticated: true, username: user.username, role: user.role });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
 });
 
 app.post('/api/admin/login', (req, res) => {
@@ -909,20 +985,67 @@ app.post('/api/admin/login', (req, res) => {
         error: 'Contul de administrator nu este configurat. Setați variabilele de mediu ADMIN_USERNAME și ADMIN_PASSWORD.'
       });
     }
-    if (!db.verifyAdminCredentials(cleanUser, String(password))) {
+    const user = db.verifyUserCredentials(cleanUser, String(password));
+    if (!user) {
       return res.status(401).json({ success: false, error: 'Nume sau parolă incorectă.' });
     }
-    const token = signAdminSession(cleanUser);
+    if (user.role !== 'admin') {
+      return res.status(403).json({ success: false, error: `Contul "${user.username}" are rolul "${user.role}" și nu are acces de Administrator.` });
+    }
+    const token = signAdminSession(user.username, user.role);
     setAdminSessionCookie(res, token);
-    res.json({ success: true, authenticated: true, username: cleanUser });
+    res.json({ success: true, authenticated: true, username: user.username, role: user.role });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
 });
 
+app.post('/api/auth/logout', (req, res) => {
+  clearAdminSessionCookie(res);
+  res.json({ success: true, authenticated: false });
+});
+
 app.post('/api/admin/logout', (req, res) => {
   clearAdminSessionCookie(res);
   res.json({ success: true, authenticated: false });
+});
+
+app.get('/api/admin/daily-report', requireAdminSession, (req, res) => {
+  try {
+    const dateParam = typeof req.query.date === 'string' ? req.query.date : '';
+    const report = db.getDailyReport(dateParam);
+    res.json({ success: true, ...report });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/admin/users', requireAdminSession, (req, res) => {
+  try {
+    res.json({ success: true, users: db.listUsers() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/admin/users', requireAdminSession, (req, res) => {
+  try {
+    const { username, password, role } = req.body || {};
+    const created = db.createUser(username, password, role || 'staff');
+    res.status(201).json({ success: true, user: created });
+  } catch (err) {
+    const status = /UNIQUE constraint failed/i.test(err.message) ? 409 : 400;
+    res.status(status).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/admin/users/:username', requireAdminSession, (req, res) => {
+  try {
+    const deleted = db.deleteUser(req.params.username);
+    res.json({ success: true, ...deleted });
+  } catch (err) {
+    res.status(404).json({ success: false, error: err.message });
+  }
 });
 
 app.get('/api/admin/history/export', requireAdminSession, (req, res) => {
@@ -962,7 +1085,7 @@ app.post('/api/admin/history/reset', requireAdminSession, (req, res) => {
   }
 });
 
-app.get('/api/admin/inventory', requireStaffAccess, (req, res) => {
+app.get('/api/admin/inventory', requireAdminSession, (req, res) => {
   try {
     const inventory = db.getInventory();
     res.json({ success: true, inventory });
@@ -971,7 +1094,7 @@ app.get('/api/admin/inventory', requireStaffAccess, (req, res) => {
   }
 });
 
-app.post('/api/admin/restock', requireStaffAccess, (req, res) => {
+app.post('/api/admin/restock', requireAdminSession, (req, res) => {
   try {
     const { ingredient_id, quantity } = req.body;
     const updated = db.restockIngredient(ingredient_id, quantity);
@@ -1043,7 +1166,7 @@ app.post('/api/ab/event', (req, res) => {
   }
 });
 
-app.get('/api/ab/results', requireStaffAccess, (req, res) => {
+app.get('/api/ab/results', requireAdminSession, (req, res) => {
   try {
     const experiment = typeof req.query.experiment === 'string' && req.query.experiment.trim()
       ? req.query.experiment.trim()

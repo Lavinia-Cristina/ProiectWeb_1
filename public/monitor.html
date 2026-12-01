@@ -284,8 +284,18 @@
       }
     }
 
-    const scheduleMonitorReload = debounce(loadMonitorData, 180);
-    loadMonitorData();
+    let monitorAuthenticated = false;
+    const scheduleMonitorReload = debounce(() => { if (monitorAuthenticated) loadMonitorData(); }, 180);
+
+    initRoleAuthGate({
+      allowedRoles: ['admin', 'staff', 'ospatar', 'bucatar', 'casier'],
+      roleLabel: 'Monitor Sală',
+      mainSelector: '.monitor-viewport',
+      onAuthenticated: () => {
+        monitorAuthenticated = true;
+        loadMonitorData();
+      }
+    });
 
     // Actualizări instant via SSE (D-002, cu debounce pentru rafale multi-eveniment)
     sseClient.on('order:new', scheduleMonitorReload);

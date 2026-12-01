@@ -245,6 +245,7 @@
 
         <div class="form-group" id="omit-form-group" style="display:none;">
           <div class="form-label">Modificatori „Fără” (nu consumă stoc):</div>
+          <div id="waiter-forced-omit-banner" style="display:none; padding:8px 10px; border-radius:var(--radius-sm); background:var(--color-surface-subtle); border:1px solid var(--color-warning); font-size:12px; font-weight:700; color:var(--color-warning);"></div>
           <div class="extras-selector" id="omit-container"></div>
         </div>
 
@@ -427,7 +428,10 @@
               opt.value = d.id;
               const weightStr = d.weight ? ` [${d.weight}]` : '';
               const allergensStr = (d.allergens && d.allergens.length > 0) ? ` (Alergeni: ${d.allergens.join(',')})` : '';
-              opt.textContent = `${d.name}${weightStr} - ${Number(d.price).toFixed(2)} lei${allergensStr} ${d.is_available ? '' : '[STOC EPUIZAT]'}`;
+              const isOmitOnly = d.is_available && d.standard_available === false && d.requires_omit;
+              const omitNames = (d.required_omit_ingredients || []).map(o => o.name).join(', ');
+              const availTag = !d.is_available ? '[STOC EPUIZAT]' : (isOmitOnly ? `[DOAR FĂRĂ ${omitNames}]` : '');
+              opt.textContent = `${d.name}${weightStr} - ${Number(d.price).toFixed(2)} lei${allergensStr} ${availTag}`;
               opt.disabled = !d.is_available;
               group.appendChild(opt);
             }
@@ -513,7 +517,18 @@
         // Populează modificatorii "fără" disponibili pentru preparatul selectat
         const omitGroup = document.getElementById('omit-form-group');
         const omitContainer = document.getElementById('omit-container');
+        const omitBanner = document.getElementById('waiter-forced-omit-banner');
         const removable = dish.removable_ingredients || [];
+        const isOmitOnly = dish.standard_available === false && dish.requires_omit;
+        if (omitBanner) {
+          if (isOmitOnly) {
+            const omitNames = (dish.required_omit_ingredients || []).map(o => o.name).join(', ');
+            omitBanner.textContent = `⚠️ Varianta standard indisponibilă (stoc 0). Se poate comanda doar „Fără ${omitNames}”.`;
+            omitBanner.style.display = 'block';
+          } else {
+            omitBanner.style.display = 'none';
+          }
+        }
         if (omitGroup && omitContainer) {
           omitContainer.innerHTML = '';
           if (removable.length === 0) {
@@ -521,11 +536,12 @@
           } else {
             omitGroup.style.display = 'flex';
             for (const ing of removable) {
+              const forcedOmit = ing.in_stock === false;
               const label = document.createElement('label');
               label.className = 'extra-item-check';
               label.innerHTML = `
-                <input type="checkbox" value="${escapeHtml(ing.ingredient_id)}" data-name="${escapeHtml(ing.name)}">
-                <span>Fără ${escapeHtml(ing.name)}</span>
+                <input type="checkbox" value="${escapeHtml(ing.ingredient_id)}" data-name="${escapeHtml(ing.name)}" ${forcedOmit ? 'checked disabled data-forced-omit="1"' : ''}>
+                <span>Fără ${escapeHtml(ing.name)} ${forcedOmit ? '<strong style="color:var(--color-warning);">(Stoc 0 — obligatoriu)</strong>' : ''}</span>
               `;
               omitContainer.appendChild(label);
             }
@@ -949,16 +965,26 @@
       return !ev || ev.table_number === currentTable || (ev.updated && ev.updated.table_number === currentTable);
     }
 
-    initWaiter();
+    let waiterAuthenticated = false;
+
+    initRoleAuthGate({
+      allowedRoles: ['admin', 'staff', 'ospatar'],
+      roleLabel: 'Ospătar',
+      mainSelector: '.waiter-container',
+      onAuthenticated: () => {
+        waiterAuthenticated = true;
+        initWaiter();
+      }
+    });
 
     // Actualizări SSE în timp real (un singur timer coalescent pentru mese, comenzi și meniu)
-    sseClient.on('order:new', (ev) => scheduleWaiterReload({ tables: true, orders: isForCurrentTable(ev) }));
-    sseClient.on('order:status', (ev) => scheduleWaiterReload({ tables: true, orders: isForCurrentTable(ev) }));
-    sseClient.on('table:status', () => scheduleWaiterReload({ tables: true, orders: false }));
-    sseClient.on('stock:update', () => scheduleWaiterReload({ tables: false, orders: true, menu: true }));
-    sseClient.on('reservation:expired', () => scheduleWaiterReload({ tables: true, orders: true, menu: true }));
-    sseClient.on('payment:done', (ev) => scheduleWaiterReload({ tables: true, orders: isForCurrentTable(ev) }));
-    sseClient.on('system:reset', () => scheduleWaiterReload({ tables: true, orders: true, menu: true }));
+    sseClient.on('order:new', (ev) => { if (waiterAuthenticated) scheduleWaiterReload({ tables: true, orders: isForCurrentTable(ev) }); });
+    sseClient.on('order:status', (ev) => { if (waiterAuthenticated) scheduleWaiterReload({ tables: true, orders: isForCurrentTable(ev) }); });
+    sseClient.on('table:status', () => { if (waiterAuthenticated) scheduleWaiterReload({ tables: true, orders: false }); });
+    sseClient.on('stock:update', () => { if (waiterAuthenticated) scheduleWaiterReload({ tables: false, orders: true, menu: true }); });
+    sseClient.on('reservation:expired', () => { if (waiterAuthenticated) scheduleWaiterReload({ tables: true, orders: true, menu: true }); });
+    sseClient.on('payment:done', (ev) => { if (waiterAuthenticated) scheduleWaiterReload({ tables: true, orders: isForCurrentTable(ev) }); });
+    sseClient.on('system:reset', () => { if (waiterAuthenticated) scheduleWaiterReload({ tables: true, orders: true, menu: true }); });
 
     // Sincronizare automată în timp real cu masa selectată de client (SSE)
     sseClient.on('client:table_selected', (ev) => {
