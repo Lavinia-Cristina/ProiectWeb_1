@@ -1,88 +1,136 @@
-# P02: Meniu Digital + Comenzi cu Stoc pe Ingrediente
+# P02: Meniu Digital + Comenzi cu Stoc pe Ingrediente — Restaurant Kon Tiki
 
-Aplicație web pentru restaurante (dimensionată pentru un local cu **12 mese**), concepută pentru optimizarea fluxului de servire, transmiterea comenzilor în timp real către bucătărie și gestionarea tranzacțională a stocului de ingrediente.
-
----
-
-## 1. Scope (Domeniul de aplicare)
-
-### Ce este în proiect
-- **Meniu Digital Accesibil prin QR:** Clienții scanează codul QR plasat pe una dintre cele 12 mese și accesează meniul de pe telefonul mobil. Meniul reflectă disponibilitatea preparatelor în timp real (un preparat devine automat indisponibil dacă stocul oricărui ingredient din rețetă ajunge la zero).
-- **Afișare Alergeni:** Fiecare preparat include lista completă a alergenilor asociați.
-- **Stadiul Comenzii la Masă:** Clientul poate vizualiza pe telefon când mâncarea comandată este în preparare și când este marcată ca fiind gata de către bucătărie.
-- **Preluare Comenzi de către Ospătar:** Ospătarul preia comenzile pe masă, selectează opțiuni de tip „extra”, gestionează starea meselor (inclusiv rezervările telefonice) și le transmite instant către bucătărie.
-- **Kitchen Display System (KDS):** Ecran dedicat în bucătărie care primește comenzile în timp real (fără reîncărcare de pagină și fără polling la secundă). Comenzile includ cronometru și alertă vizuală când durata depășește pragul de **10–15 minute** (comandă întârziată).
-- **Ecran Casă / Încasare:** Casierul vizualizează totalul consumației pe masă (calculat strict pe server), înregistrează metoda de plată (Card prin POS fizic sau Numerar) și emite bonul fiscal în format PDF.
-- **Monitor Restaurant:** Ecran central în local pentru afișarea comenzilor active și coordonarea personalului.
-- **Ecran Administrare & Stocuri (Admin):** Interfață dedicată personalului pentru gestionarea rețetelor, adăugarea aprovizionării și actualizarea nivelului de stoc pentru ingrediente.
-- **Gestiune Atomică a Stocului:** Verificarea și scăderea ingredientelor se realizează atomic pe server — dacă stocul oricărui ingredient din comandă este insuficient, comanda este respinsă fără a altera stocul existent.
-
-### Ce NU este în proiect (Out of Scope)
-- ❌ **Fără livrări la domiciliu sau takeaway:** Aplicația deservește exclusiv consumul la mesele din restaurant (mesele 1–12).
-- ❌ **Fără conturi de utilizator pentru clienți:** Clienții nu își creează conturi și nu folosesc parole; accesul se face direct prin scanarea codului QR al mesei.
-- ❌ **Fără gateway de plăți online integrat:** Plata cu cardul se efectuează la POS-ul bancar fizic existent în restaurant; casierul doar marchează încasarea în sistem.
+Aplicație web completă pentru **Restaurant Kon Tiki** (**12 mese**), optimizată pentru telefon mobil și **terminale Kiosk touch mari** (`D-009`), cu transmitere în timp real către bucătărie (`SSE`), gestiune atomică a stocului pe ingrediente în SQLite (`WAL`), motor de oferte prioritizat (`D-011`), modificatori „fără” cu rezervare temporară la 10 minute (`D-012`) și autentificare RBAC verificată pe server (`D-010`).
 
 ---
 
-## 2. Stack Tehnologic
+## 1. Arhitectură & Flux de Date
 
-- **Runtime & Backend:** Node.js cu framework-ul Express.
-- **Bază de Date:** SQLite (verificare și decrementare atomică directă a stocului la nivel de comandă).
-- **Comunicare în Timp Real:** Server-Sent Events (SSE) sau WebSocket pentru actualizarea instantanee a ecranului bucătăriei (KDS) și a stării comenzilor.
-- **Generare Documente:**
-  - Generare coduri QR pe server (asociate meselor 1–12).
-  - Generare documente PDF pentru bonurile fiscale direct pe server.
-- **Testare & Securitate:** Teste automate integrate, inclusiv test dedicat împotriva manipulării prețului din frontend (totalul se calculează strict autoritar pe server).
+```text
++-----------------------------------+          +------------------------------------+
+| Client (Mobil QR / Kiosk Touch)   |          | Personal & Admin (Cookie HttpOnly) |
+| /menu, /order-status              |          | /waiter, /kds, /cashier,           |
+| (acces public fără cont)          |          | /monitor, /admin                   |
++-----------------+-----------------+          +------------------+-----------------+
+                  |                                               |
+                  +-------------------+   +-----------------------+
+                                      |   |
+                                      v   v  HTTP REST + RBAC (401/403)
+                             +--------+---+--------+
+                             | Express Server      |
+                             | (src/server.js)     |
+                             +--+---+---+---+---+--+
+                                |   |   |   |   |
+         +----------------------+   |   |   |   +--------------------+
+         | SSE (/api/events)        |   |   |                        |
+         v                          v   |   v                        v
++--------+---------+   +------------+---+--+--------+    +-----------+-----------+
+| sseHub           |   | Servicii Domeniu           |    | SQLite (node:sqlite)  |
+| - order:new      |   | - OfferService (D-011)     |    | WAL + BEGIN IMMEDIATE |
+| - order:status   |   | - AvailabilityService(D-12)|    | - tables, dishes      |
+| - stock:update   |   | - AllergenService          |    | - ingredients, offers |
+| - payment:done   |   | - QRService / PDFService   |    | - stock_reservations  |
+| - bill_requested |   |   (nota_plata_<id>.pdf)    |    | - orders, payments    |
++------------------+   +----------------------------+    | - admin_users, ab_*   |
+                                                         +-----------------------+
+```
 
 ---
 
-## 3. Variabile & Entități (Variables & Data Model)
+## 2. Funcționalități & Reguli P02 Implementate
 
-### 3.1. Mese (`tables`)
-- `table_number`: Număr de identificare unic (1 până la 12).
-- `status`: Stare masă (`liberă`, `ocupată`, `rezervată`).
-- `qr_code`: Identificator URL / cod QR asociat mesei.
+- **Meniu Digital SSR + Schema.org + Filtre Dietă (`GET /menu`, `/api/menu`):**
+  - **100 preparate**, **14 categorii**, **21 ingrediente** în stoc (`cupă`, `bucată`, `porție`, `coșuleț`), **7 opțiuni extra** și **15 grupe oficiale de alergeni** (CE 2000-13 / H.G. 751/2008), catalogate în [`MENU.md`](MENU.md).
+  - Filtre rapide combinabile cu căutarea text și categoriile: *Fără gluten*, *Fără lactoză*, *Fără ouă*, *Vegetarian / Post* (`dietary_tags`).
+- **Disponibilitate dinamică & Twist „fără `<ingredient>`” (`D-012`):**
+  - Dacă un ingredient obligatoriu (`is_removable = 0`) lipsește din stoc, preparatul devine indisponibil.
+  - Dacă toate ingredientele obligatorii sunt în stoc, dar un ingredient secundar (`is_removable = 1`, ex. *smântână*, *brânză*) ajunge la stoc `0`, preparatul rămâne comandabil **exclusiv** în varianta „fără `<ingredient>`” (`standard_available: false`, `requires_omit: true`), blocând varianta standard atât pe server, cât și în UI (`client-menu.html`, `waiter.html`).
+- **Rezervare temporară de stoc la 10 minute (`D-012`):**
+  - Comenzile trimise cu `confirm: false` inițiază o rezervare temporară (`status = 'neconfirmată'`, tabel `stock_reservations`), blocând ingredientele timp de 10 minute fără a polua KDS-ul; confirmarea (`/confirm`) le trimite în bucătărie, iar neconfirmarea după TTL expiră automat (`410 Gone`) și restaurează stocul via SSE.
+- **Motor de oferte prioritizat cu zile active & non-cumulare (`D-011`):**
+  - Fiecare articol primește cel mult o ofertă — cea cu prioritate maximă: `Happy Hour` (`priority: 100`, **Luni–Vineri `[1,2,3,4,5]` între `14:00–17:00`**) > `2+1` (`priority: 60`) > `Procent pe categorie` (`priority: 30`).
+- **Prețuri autoritare pe server & atomicitatate (`D-004`, `D-013`):**
+  - Orice `client_supplied_price` este ignorat; scăderea stocului se face în tranzacție `BEGIN IMMEDIATE` pe SQLite `WAL`.
+- **Kitchen Display System & Monitor (`D-002`, `PATTERN-002`, `PATTERN-003`):**
+  - Sincronizare instantanee via SSE (`/api/events`), fără polling; auto-escaladare vizuală la `10–15 min` (atenționare) și `>= 15 min` (critic).
+- **Încasare exclusivă la Casier & Notă de Plată PDF (`D-007`, `D-009`):**
+  - Plata cu cardul (`POS Fizic`) și numerarul se încasează exclusiv prin `/cashier` (`POST /api/payments`), nu din meniul client (`/api/payments/online` și `pay_online: true` sunt respinse cu `400`).
+  - Generarea Notei de Plată marchează automat consumația ca `încasat`, eliberează masa și generează `nota_plata_<id>.pdf` (`STATUS: ÎNCASAT`, fără elemente fiscale CUI/TVA).
+- **Raport zilnic, Inventar, Test A/B & Export/Reset (`public/admin.html`):**
+  - `GET /api/admin/daily-report?date=YYYY-MM-DD`: total vânzări (LEI), nr. comenzi, defalcare Card/Numerar, top 10 preparate comandate, ingrediente sub pragul minim (`current_stock <= min_threshold`).
+  - Experiment A/B `extras_upsell_v1` (`/api/ab/*`) și export istoric CSV/JSON cu reset operațional controlat.
 
-### 3.2. Ingrediente & Stoc (`ingredients`)
-- `id`: Identificator unic ingredient.
-- `name`: Denumire ingredient (ex. *burtă de vită*, *castraveți*, *roșii*, *varză*, *ardei murați*, *ardei verzi*, *smântână*, *oțet*, *usturoi în oțet*, *brânză*, *cartofi*, *ketchup*, *maioneză*, *pâine*).
-- `unit`: Unitate de măsură concretă:
-  - `cupă` (smântână, oțet, usturoi în oțet — ex. ciorba de burtă consumă minim 3 cupe în total);
-  - `bucată` / `porție` (burtă de vită, legume, ardei, brânză, cartofi);
-  - `coșuleț` (pâine — max. 1 per ciorbă).
-- `current_stock`: Cantitatea numerică disponibilă în stoc.
-- `min_threshold`: Prag minim pentru alertă de stoc critic.
+---
 
-### 3.3. Preparate & Rețete (`dishes`, `recipe_items`)
-- `id`: Identificator preparat.
-- `name`: Nume preparat (ex. *Ciorbă de burtă*, *Cartofi cu brânză*).
-- `category`: Categorie meniu (ex. *Ciorbe*, *Garnituri*, *Băuturi*).
-- `price`: Preț unitar în lei (autoritar pe server).
-- `allergens`: Listă de alergeni (ex. *lactoză*, *gluten*, *țelină*).
-- `recipe`: Relație compoziție: `[{ ingredient_id, quantity, unit }]`.
-- `is_available`: Disponibilitate calculată dinamic (adevărat doar dacă toate ingredientele necesare au `current_stock >= quantity`).
+## 3. Roluri RBAC & Securitate (`D-010`)
 
-### 3.4. Opțiuni Extra (`dish_extras`)
-- `id`: Identificator opțiune extra.
-- `name`: Denumire (ex. *Smântână în plus*, *Mai mulți ardei murați*, *Brânză suplimentară la cartofi*, *Ketchup/Maioneză*).
-- `ingredient_id`: Ingredientul consumat din stoc.
-- `quantity`: Cantitate scăzută (ex. 1 cupă, 2 bucăți).
-- `price`: Preț adițional pentru extra.
+| Rol / Nivel | Ecrane & Rute Permise | Verificare Server |
+|---|---|---|
+| **Public (Client la masă)** | `/menu`, `/client-menu.html`, `/order-status.html`, `/api/menu`, `POST /api/orders`, `/api/orders/table/:n`, `/api/tables/:n/request-bill` | Fără cont sau parolă |
+| **`ospatar`** | `/waiter`, `/monitor`, `GET /api/orders`, `POST /api/tables/:n/status`, `POST /api/orders/:id/status` (doar `'servită'`) | Cookie `kt_admin_session` (`401`/`403`) |
+| **`bucatar`** | `/kds`, `/monitor`, `GET /api/orders`, `POST /api/orders/:id/status` (doar `'în preparare'` / `'gata'`) | Cookie `kt_admin_session` (`401`/`403`) |
+| **`casier`** | `/cashier`, `/monitor`, `GET /api/orders`, `POST /api/payments`, `GET /api/payments` | Cookie `kt_admin_session` (`401`/`403`) |
+| **`staff`** | Toate ecranele operaționale (`/waiter`, `/kds`, `/cashier`, `/monitor`) | Cookie `kt_admin_session` (`401`/`403`) |
+| **`admin`** | Acces complet, inclusiv `/admin`, `/api/admin/daily-report`, `/api/admin/users`, `/api/admin/inventory`, `/api/admin/restock`, `/api/admin/history/*`, `/api/ab/results` | Cookie `kt_admin_session` (`401`/`403`) |
 
-### 3.5. Comenzi (`orders`, `order_items`)
-- `id`: Identificator unic comandă.
-- `table_number`: Masa asociată (1–12).
-- `status`: Stare comandă (`plasată`, `în preparare`, `gata`, `servită`, `achitată`).
-- `placed_at`: Timestamp plasare comandă.
-- `is_delayed`: Indicator derivat (activat dacă timpul scurs de la plasare depășește 10–15 minute și comanda nu este gata).
-- `items`: Listă articole comandate (`dish_id`, `quantity`, `selected_extras`).
-- `total_price`: Valoare totală calculată exclusiv pe server din prețurile oficiale ale preparatelor și extra-urilor.
+---
 
-### 3.6. Încasare & Bon Fiscal (`payments`)
-- `id`: Identificator unic plată.
-- `table_number`: Masa pentru care s-a efectuat încasarea (1–12).
-- `order_ids`: Lista comenzilor consolidate pentru masa respectivă (D-006).
-- `payment_method`: `Card` (via POS fizic) sau `Numerar`.
-- `total_amount`: Suma totală calculată autoritar pe server.
-- `pdf_receipt_path`: Referință la fișierul PDF al bonului generat pe server.
-- `paid_at`: Timestamp confirmare încasare.
+## 4. Variabile de Mediu (`.env.example` & `docker-compose.yml`)
+
+Copiază [`.env.example`](.env.example) în `.env` (nu comite niciodată `.env` în Git!):
+
+| Variabilă | Implicit | Descriere |
+|---|---|---|
+| `PORT` | `3000` | Portul HTTP al serverului Express |
+| `DB_PATH` | `data/restaurant.db` | Calea către baza de date SQLite (`/app/data/restaurant.db` în Docker) |
+| `ADMIN_USERNAME` | `admin` | Numele utilizatorului inițial cu rol `admin` |
+| `ADMIN_PASSWORD` | *(gol — obligatoriu setat local/deploy)* | Parola rolului `admin` |
+| `STAFF_USERNAME` | `staff` | Numele contului operațional cu rol `staff` |
+| `STAFF_PASSWORD` | *(gol — setat local/deploy)* | Parola contului operațional `staff` (conturi granulare se pot crea și din `/admin`) |
+| `SESSION_SECRET` | *(generat automat în SQLite)* | Secret HMAC pentru semnarea cookie-urilor `kt_admin_session` |
+| `BASE_URL` | *(auto din `Host` local permis)* | URL-ul public folosit în codurile QR (ex. `https://exemplu.ro`) |
+| `STAFF_ACCESS_TOKEN` | *(opțional)* | Token suplimentar `x-staff-token` pentru automatizări API/SSE |
+
+---
+
+## 5. Rulare Locală & Cu Docker
+
+### Pornire rapidă cu Docker Compose
+```bash
+cp .env.example .env
+# Setează ADMIN_PASSWORD și STAFF_PASSWORD în .env
+docker compose up -d --build
+```
+Containerul expune portul `3000` (`${PORT:-3000}:3000`), persistă baza de date SQLite și PDF-urile în `./data:/app/data` și include `HEALTHCHECK` pe `/api/tables`.
+
+### Pornire locală (Node.js >= 18; testat pe Node 24 cu `node:sqlite`)
+```bash
+npm install
+cp .env.example .env          # completează ADMIN_PASSWORD și STAFF_PASSWORD
+npm run seed                  # populează baza SQLite Kon Tiki (12 mese, 100 preparate)
+npm start                     # pornește serverul pe http://localhost:3000
+```
+
+### Verificări automate
+```bash
+npm test                                    # rulează toate cele 8 suite (61 teste)
+python3 docs/agents/tools/ledger-lint.py    # verifică integritatea registrelor (✓ ledger ok)
+```
+
+---
+
+## 6. Documentație & Registre
+
+- [`API.md`](API.md) — Specificația completă a endpoint-urilor REST, RBAC și a stream-ului SSE (`C-001`)
+- [`MENU.md`](MENU.md) — Inventarul celor 100 de preparate, 21 ingrediente, 7 extra-uri și 15 grupe de alergeni
+- [`INTERVIEW.md`](INTERVIEW.md) — Consemnarea interviului de domeniu (Restaurant Kon Tiki, date reale și note sincere)
+- [`AI_LOG.md`](AI_LOG.md) — Jurnalul complet al sesiunilor și interacțiunilor AI
+- [`SUBMISSION.md`](SUBMISSION.md) — Fișa finală de predare și matricea dovezilor P02
+- [`docs/agents/`](docs/agents/DECISIONS.md) — Registrele de decizii (`DECISIONS.md`), tipare (`PATTERNS.md`), contracte (`CONTRACTS.md`), întrebări (`OPEN-QUESTIONS.md`) și arhitectură (`ARCHITECTURE.md`)
+
+---
+
+## 7. Starea Curentă a Proiectului
+
+- **Finalizat și verificat automat:** Toate cele 5 cerințe funcționale P02 + Twist P02 + Cerințe Tehnice Comune (filtre alergeni/dietă, raport zilnic, Happy Hour L–V `14:00–17:00`, disponibilitate „fără `<ingredient>`” la stoc 0, rezervare 10 min, RBAC `401`/`403` pe server, Casier exclusiv Card/Numerar + PDF, Kiosk touch, Docker + CI GitHub Actions cu **61/61 teste trecute**).
+- **Parțial / În așteptare:** Validarea demo-ului live împreună cu proprietarul localului (neefectuată până la termen, consemnată sincer în [`INTERVIEW.md`](INTERVIEW.md)) și publicarea `Live URL` la pasul de deploy (Pasul 5).

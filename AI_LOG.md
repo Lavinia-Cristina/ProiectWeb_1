@@ -257,3 +257,68 @@ Iată cum poți explica simplu, clar și argumentat fiecare decizie tehnică în
     - **Validare Suită Teste Automate:**
       - **23 din 23 teste trecute cu succes (`npm test`)**.
       - Integritate registru: `python3 docs/agents/tools/ledger-lint.py` $\rightarrow$ `✓ ledger ok`.
+
+---
+
+## Jurnal Structurat al Interacțiunilor AI (10 Intrări Critice — 18 Nov – 1 Dec 2026)
+
+### Intrarea 1 — Interviu inițial de arhitectură și selecția stivei (18 Noiembrie 2026)
+- **Unealta:** Asistent AI de codare / planificare în editor (Antigravity)
+- **Ce am cerut:** Structurarea interviului P02 pentru un restaurant cu 12 mese fără a inventa cerințe, stabilirea scope-ului (`SCOPE.md`, `CONTEXT.md`) și selectarea deciziilor tehnice ușor de susținut.
+- **Ce am primit:** Set de propuneri de decizii tehnice (`D-001`, `D-002`, `D-004`, `D-005`) plus o propunere de mecanisme ACID distribuite complexe.
+- **Ce am făcut cu ea:** Am aprobat `D-001`, `D-002`, `D-004` și `D-005`, am respins mecanismele distribuite complicate în `docs/agents/REJECTED.md` și am cerut validarea prin `ledger-lint.py`.
+
+### Intrarea 2 — Eliminarea pauzelor artificiale de „split service” din bucătărie (19 Noiembrie 2026)
+- **Unealta:** Asistent AI de codare în editor
+- **Ce am cerut:** Adaptarea algoritmului de prioritizare KDS la fluxul real al bucătăriei Kon Tiki după ce prototipul inițial modela ferestre pasive de 30–45 minute împrumutate dintr-un exemplu de salon.
+- **Ce am primit:** Rafinarea `AvailabilityService.getKdsAlertStatus` și `AvailabilityService.prioritizeKdsOrders` cu pregătire continuă (max. 15 minute) și alerte în 2 trepte (galben 10–15 min, roșu ≥15 min).
+- **Ce am făcut cu ea:** Am corectat presupunerea greșită, am păstrat `PATTERN-002` și `PATTERN-003` pentru bucătărie și am verificat toate cele 10 teste din `tests/availabilityService.test.js`.
+
+### Intrarea 3 — Integrarea meniului real din poze și a celor 15 grupe de alergeni (19 Noiembrie 2026)
+- **Unealta:** Asistent AI (procesare conținut din `Meniu Kon Tiki.jpg` și `Lista de alergenii.jpg`)
+- **Ce am cerut:** Extragerea preparatelor reale, a gramajelor și a codurilor de alergeni conform CE 2000-13 / H.G. 751/2008 în `src/db/seed.js` și `src/services/allergenService.js`.
+- **Ce am primit:** Implementarea `AllergenService`, a coloanei `weight` în SQLite și a seeded-ului complet (100 preparate, 21 ingrediente, 7 extra-uri, 15 grupe de alergeni).
+- **Ce am făcut cu ea:** Am verificat maparea în `MENU.md` și am descoperit ulterior că `garnitura_post` avea marcat alergenul 7 (`Lactoză`) din eroare — corectat în sesiunea din 1 Decembrie 2026.
+
+### Intrarea 4 — Schimbarea de la Bon Fiscal la Notă de Plată PDF & Docker/CI (26 Noiembrie 2026)
+- **Unealta:** Asistent AI (`/plan` și `/build`, commit-uri `38fa3a3`, `b98af0e`)
+- **Ce am cerut:** La îndrumarea cadrului didactic coordonator, înlocuirea termenilor fiscali („Bon Fiscal”) cu **Notă de Plată PDF** (`nota_plata_<id>.pdf`, fără CUI/TVA), simplificarea login-ului Admin, adăugarea Testului A/B (`extras_upsell_v1`), `Dockerfile`, `docker-compose.yml` și `.github/workflows/ci.yml`.
+- **Ce am primit:** Decizia `D-007` (superseding `D-005`), actualizarea `src/services/pdfService.js` cu test dedicat și fluxul CI verde pe GitHub Actions.
+- **Ce am făcut cu ea:** Am verificat testele `tests/adminAuthAndHistory.test.js` și `tests/abTesting.test.js`, plus rularea automată a CI-ului după push.
+
+### Intrarea 5 — Refuzul de a inventa date umane în `INTERVIEW.md` (26 Noiembrie 2026)
+- **Unealta:** Asistent AI (audit registre agentice, commit `14a036c`)
+- **Ce am cerut:** Completarea întrebărilor deschise `Q-006..Q-009` fără input uman inventat.
+- **Ce am primit:** Blocarea explicită a completării numelor/acordurilor în `INTERVIEW.md` și consemnarea cinstită ca `deferred` în `OPEN-QUESTIONS.md` (`Q-006`) până la furnizarea datelor reale.
+- **Ce am făcut cu ea:** Am păstrat regula strictă de a nu fabrica feedback sau nume de persoane; abia pe 1 Decembrie 2026 am completat `INTERVIEW.md` exclusiv cu datele reale asumate (Ospătar de tură anonimizat, ~18 nov 2026, fără Happy Hour propriu-zis în local).
+
+### Intrarea 6 — Implementarea Twist P02: oferte cu non-cumulare, „fără” și rezervare 10 min (26 Noiembrie 2026)
+- **Unealta:** Asistent AI (commit `b907fd9`)
+- **Ce am cerut:** Implementarea motorului de oferte prioritizat (`Happy Hour` > `2+1` > `Procent categorie`, fără cumulare), a modificatorilor „fără” pe ingrediente secundare (`is_removable=1`) și a rezervării temporare de stoc la 10 minute (`status='neconfirmată'`).
+- **Ce am primit:** `src/services/offerService.js`, tabela `stock_reservations` + `offers` în `src/db/database.js`, rutele `/api/orders/preview`, `/api/orders/:id/confirm`, `/api/orders/:id/cancel` și suita `tests/offersAndReservations.test.js`.
+- **Ce am făcut cu ea:** Am rulat suita și am verificat toate scenariile de conflict între oferte și expirarea rezervării după 10 minute.
+
+### Intrarea 7 — Centralizarea plății cu cardul/numerar la Casier & optimizare Kiosk touch (1 Decembrie 2026)
+- **Unealta:** Asistent AI (commit-uri `3f1cd40`, `e678031`)
+- **Ce am cerut:** Eliminarea plății online directe din meniul client (`pay_online: true`), mutarea plății cu cardul exclusiv la Casier, marcarea automată ca `încasat` la generarea Notei de Plată și optimizarea ecranelor pentru terminale Kiosk touch mari.
+- **Ce am primit:** Decizia `D-009` (superseding `D-008`), blocarea `POST /api/payments/online` (`400`), terminal Casier cu card+numerar și ținte tactile ≥ 56px în `docs/design/DESIGN.md` & `public/*.html`.
+- **Ce am făcut cu ea:** Am verificat manual fluxul de solicitare plată din meniu → încasare la Casier → eliberare masă și am confirmat CI verde (run `46626880336`).
+
+### Intrarea 8 — Planificare & implementare TDD pentru cele 5 cerințe P02 și RBAC (1 Decembrie 2026)
+- **Unealta:** Asistent AI (`/plan` apoi `/build`, commit-uri `0d8503a`, `8226aaa`)
+- **Ce am cerut:** Adăugarea filtrelor pe alergeni/dietă în `client-menu.html`, raportului zilnic `/api/admin/daily-report`, zilelor active la Happy Hour (`active_days`), disponibilității dinamice „fără `<ingredient>`” la stoc 0 și autentificării RBAC pe minim 2 roluri verificate pe server (`D-010`, înlocuind `PATTERN-001` cu `PATTERN-005`).
+- **Ce am primit:** Implementare completă în `src/` și `public/`, fișier nou de teste `tests/p02Completion.test.js` (5/5 trecute) și actualizarea `.env.example` + `docker-compose.yml` cu `STAFF_USERNAME` / `STAFF_PASSWORD`.
+- **Ce am făcut cu ea:** Am verificat să nu rămână parole reale în Git și am rulat suita completă pe Windows cu verificare HTTP reală.
+
+### Intrarea 9 — Depanarea testelor vechi eșuate după activarea RBAC pe `/api/orders` (1 Decembrie 2026)
+- **Unealta:** Asistent AI (`npm test` + depanare)
+- **Ce am cerut:** Rularea întregii suite de 61 de teste după introducerea `requireStaffAccess` pe `GET /api/orders`.
+- **Ce am primit:** Raport exact de eșec pe **2 din 61 teste** (`tests/offersAndReservations.test.js:299` `TypeError` pe `kdsRes.orders` și `tests/securityAndValidation.test.js:260` `401 !== 400`) deoarece vechile teste apelau `GET /api/orders` fără cookie de sesiune.
+- **Ce am făcut cu ea:** Am păstrat protecția `401` pe server, am actualizat doar acele apeluri de test să trimită cookie autentificat de staff (`staffCookie`), apoi am re-rulat `npm test` confirmând **61/61 teste trecute (8 suite, 0 eșuate)** și CI verde (run `46630335622`).
+
+### Intrarea 10 — Aliniere documentație API, decizii și evaluare sinceră pentru predare (1 Decembrie 2026)
+- **Unealta:** Asistent AI (audit și redactare documente)
+- **Ce am cerut:** Completarea sinceră a `INTERVIEW.md`, crearea `API.md` + contractul `C-001`, formalizarea deciziilor `D-011..D-013`, actualizarea `ARCHITECTURE.md` / `README.md` și crearea `SUBMISSION.md` fără nicio afirmație neprobată.
+- **Ce am primit:** Documentație completă ancorată strict în rutele din `src/server.js`, tabelele din `src/db/database.js` și testele trecute din `tests/`, cu marcarea cinstită a stadiului `PARTIAL` pentru validarea demo-ului cu proprietarul.
+- **Ce am făcut cu ea:** Am validat registrele cu `python3 docs/agents/tools/ledger-lint.py --fix` (`✓ ledger ok`) și am verificat suita completă `npm test` înainte de commit final.
+

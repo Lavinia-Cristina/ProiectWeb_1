@@ -14,7 +14,7 @@
 - Q-003 · Cine și cum introduce/actualizează rețetele și stocul de ingrediente în sistem? · _answered_
 - Q-004 · Care este fluxul exact pentru rezervările de mese? · _answered_
 - Q-005 · Cum se realizează imprimarea fiscală dincolo de PDF-ul generat de server? · _answered_
-- Q-006 · Care sunt data interviului, numele localului/persoanei intervievate, rolul și acordul acesteia pentru INTERVIEW.md? · _deferred_
+- Q-006 · Care sunt data interviului, numele localului/persoanei intervievate, rolul și acordul acesteia pentru INTERVIEW.md? · _answered_
 - Q-007 · Care este regula exactă de Happy Hour / promoții „2+1” și cum funcționează non-cumularea promoțiilor? · _answered_
 - Q-008 · Cum sunt tratați modificatorii de tip „fără” (ex. fără smântână, fără ardei) asupra prețului și a scăderii din stoc? · _answered_
 - Q-009 · Care este minutul (durata TTL) de expirare pentru rezervarea ingredientelor la comenzile neconfirmate? · _answered_
@@ -55,15 +55,16 @@
 - **Status:** answered
 - **Blocks:** Integrări hardware specifice pentru case de marcat
 - **Who answers:** User / Client
-- **Proposed answer:** Generarea PDF-ului standard de bon fiscal pe server este suficientă pentru printare directă sau salvare, fără driver hardware nativ.
-- **Answer:** Generarea server-side a bonului fiscal în format PDF conform D-005 este complet suficientă pentru descărcare și imprimare standard la casa de marcat, fără cerințe de integrare hardware dedicată. Confirmat de utilizator la 2026-11-19.
-- **Recorded as:** D-005
+- **Proposed answer:** Generarea PDF-ului standard pe server este suficientă pentru printare directă sau salvare, fără driver hardware nativ.
+- **Answer:** Inițial tratată sub D-005 (bon fiscal PDF), cerința a fost actualizată în D-007 (care a înlocuit D-005 la 2026-11-26): la solicitarea cadrului didactic coordonator, sistemul emite și printează **Nota de Plată** în format PDF (`nota_plata_<id>.pdf`, fără elemente fiscale CUI/TVA), fără integrare hardware dedicată. Confirmat de utilizator la 2026-11-19 / actualizat 2026-11-26.
+- **Recorded as:** D-007
 
 ## Q-006 · Care sunt data interviului, numele localului/persoanei intervievate, rolul și acordul acesteia pentru INTERVIEW.md?
-- **Status:** deferred
+- **Status:** answered
 - **Blocks:** Completarea metadatelor oficiale din INTERVIEW.md (cerință P02)
 - **Who answers:** User / Client
-- **Reason:** Respinsă/amânată de utilizator la 2026-11-26 — lipsă input uman disponibil; metadatele nu se inventează.
+- **Answer:** Consemnat sincer în `INTERVIEW.md` la 2026-12-01: Local — Restaurant Kon Tiki (12 mese); Interlocutor — Ospătar de tură (anonimizat; în local personalul își schimbă rolurile între ei); Data — ~18 noiembrie 2026 (înainte de implementare). Localul nu are Happy Hour / 2+1 (regula de oferte P02 a fost definită cu cadrul didactic coordonator), iar validarea demo-ului live cu proprietarul este în așteptare.
+- **Recorded as:** INTERVIEW.md
 
 ## Q-007 · Care este regula exactă de Happy Hour / promoții „2+1” și cum funcționează non-cumularea promoțiilor?
 - **Status:** answered
