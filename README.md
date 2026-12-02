@@ -31,7 +31,7 @@ Aplicație web completă pentru **Restaurant Kon Tiki** (**12 mese**), optimizat
 | - stock:update   |   | - AllergenService          |    | - ingredients, offers |
 | - payment:done   |   | - QRService / PDFService   |    | - stock_reservations  |
 | - bill_requested |   |   (nota_plata_<id>.pdf)    |    | - orders, payments    |
-+------------------+   +----------------------------+    | - admin_users, ab_*   |
++------------------+   +----------------------------+    | - admin_users         |
                                                          +-----------------------+
 ```
 
@@ -56,9 +56,9 @@ Aplicație web completă pentru **Restaurant Kon Tiki** (**12 mese**), optimizat
 - **Încasare exclusivă la Casier & Notă de Plată PDF (`D-007`, `D-009`):**
   - Plata cu cardul (`POS Fizic`) și numerarul se încasează exclusiv prin `/cashier` (`POST /api/payments`), nu din meniul client (`/api/payments/online` și `pay_online: true` sunt respinse cu `400`).
   - Generarea Notei de Plată marchează automat consumația ca `încasat`, eliberează masa și generează `nota_plata_<id>.pdf` (`STATUS: ÎNCASAT`, fără elemente fiscale CUI/TVA).
-- **Raport zilnic, Inventar, Test A/B & Export/Reset (`public/admin.html`):**
-  - `GET /api/admin/daily-report?date=YYYY-MM-DD`: total vânzări (LEI), nr. comenzi, defalcare Card/Numerar, top 10 preparate comandate, ingrediente sub pragul minim (`current_stock <= min_threshold`).
-  - Experiment A/B `extras_upsell_v1` (`/api/ab/*`) și export istoric CSV/JSON cu reset operațional controlat.
+- **Raport zilnic, Inventar & Export/Reset (`public/admin.html`):**
+  - `GET /api/admin/daily-report?date=YYYY-MM-DD`: total vânzări (LEI), nr. comenzi, defalcare Card/Numerar, top 10 preparate comandate (`top_dishes`, exclusiv valoarea preparatelor fără extra-uri), extra-uri comandate agregate (`top_extras`: cantitate și valoare) și ingrediente sub pragul minim (`current_stock <= min_threshold`).
+  - Export istoric CSV/JSON (`comenzi` și `plăți`) cu reset operațional controlat.
 
 ---
 
@@ -71,7 +71,7 @@ Aplicație web completă pentru **Restaurant Kon Tiki** (**12 mese**), optimizat
 | **`bucatar`** | `/kds`, `/monitor`, `GET /api/orders`, `POST /api/orders/:id/status` (doar `'în preparare'` / `'gata'`) | Cookie `kt_admin_session` (`401`/`403`) |
 | **`casier`** | `/cashier`, `/monitor`, `GET /api/orders`, `POST /api/payments`, `GET /api/payments` | Cookie `kt_admin_session` (`401`/`403`) |
 | **`staff`** | Toate ecranele operaționale (`/waiter`, `/kds`, `/cashier`, `/monitor`) | Cookie `kt_admin_session` (`401`/`403`) |
-| **`admin`** | Acces complet, inclusiv `/admin`, `/api/admin/daily-report`, `/api/admin/users`, `/api/admin/inventory`, `/api/admin/restock`, `/api/admin/history/*`, `/api/ab/results` | Cookie `kt_admin_session` (`401`/`403`) |
+| **`admin`** | Acces complet, inclusiv `/admin`, `/api/admin/daily-report`, `/api/admin/users`, `/api/admin/inventory`, `/api/admin/restock`, `/api/admin/history/*` | Cookie `kt_admin_session` (`401`/`403`) |
 
 ---
 
@@ -113,7 +113,7 @@ npm start                     # pornește serverul pe http://localhost:3000
 
 ### Verificări automate
 ```bash
-npm test                                    # rulează toate cele 8 suite (64 teste)
+npm test                                    # rulează toate cele 7 suite (60 teste)
 python3 docs/agents/tools/ledger-lint.py    # verifică integritatea registrelor (✓ ledger ok)
 ```
 
@@ -133,5 +133,5 @@ python3 docs/agents/tools/ledger-lint.py    # verifică integritatea registrelor
 ## 7. Starea Curentă a Proiectului
 
 - **Live URL:** https://meniurestaurant.onrender.com (deploy Docker pe Render)
-- **Finalizat și verificat automat:** Toate cele 5 cerințe funcționale P02 + Twist P02 + Cerințe Tehnice Comune (filtre alergeni/dietă, raport zilnic, Happy Hour L–V `14:00–17:00`, disponibilitate „fără `<ingredient>`” la stoc 0, rezervare 10 min, RBAC `401`/`403` pe server, blocare plată înainte de confirmarea KDS `gata` cu `409`, cantități independente per Extra, Casier exclusiv Card/Numerar + PDF, Kiosk touch, Docker + CI GitHub Actions cu **64/64 teste trecute**).
+- **Finalizat și verificat automat:** Toate cele 5 cerințe funcționale P02 + Twist P02 + Cerințe Tehnice Comune (filtre alergeni/dietă, raport zilnic cu defalcare preparate vs. extra-uri, Happy Hour L–V `14:00–17:00`, disponibilitate „fără `<ingredient>`” la stoc 0, rezervare 10 min, RBAC `401`/`403` pe server, blocare plată înainte de confirmarea KDS `gata` cu `409`, cantități independente per Extra, Casier exclusiv Card/Numerar + PDF, Kiosk touch, Docker + CI GitHub Actions cu **60/60 teste trecute**).
 - **Parțial / În așteptare:** Validarea demo-ului live împreună cu proprietarul localului (neefectuată până la termen, consemnată sincer în [`INTERVIEW.md`](INTERVIEW.md)).

@@ -21,7 +21,7 @@ Aplicație web pentru restaurant (**Restaurant Kon Tiki**, 12 mese — **P02**) 
    - stock:update             - AvailabilityService (D-012)      - recipe_items (is_removable)
    - table:bill_requested     - AllergenService (dietary_tags)   - orders, order_items, offers
    - payment:done             - QRService & PDFService (D-007)   - stock_reservations, payments
-   - reservation:expired                                         - admin_users (scrypt), ab_events
+   - reservation:expired                                         - admin_users (scrypt)
 ```
 
 ## Parts
@@ -33,14 +33,14 @@ Aplicație web pentru restaurant (**Restaurant Kon Tiki**, 12 mese — **P02**) 
 | Offer Service | `src/services/offerService.js` | Evaluare oferte prioritizate (`Happy Hour` L–V `14:00–17:00` via `active_days` > `2+1` > `Procent categorie`), non-cumulare (`D-011`) | Database / Server Core |
 | Availability & Allergen | `src/services/availabilityService.js`, `src/services/allergenService.js` | Calcul disponibilitate standard vs. „fără `<ingredient>`” (`D-012`), prioritizare KDS, 15 grupe alergeni și `dietary_tags` | Database / Server Core |
 | Document Services | `src/services/qrService.js`, `src/services/pdfService.js` | Generare QR mese 1–12 și Note de Plată PDF `STATUS: ÎNCASAT` (`D-007`, `D-009`) | Server Core |
-| Public / UI Kiosk | `public/*.html`, `public/js/app.js` | Meniu digital SSR/filtre dietă, Stadiu comandă, Ospătar, KDS, Casier card/numerar, Monitor, Admin (inventar, raport zilnic, utilizatori, A/B, export/reset) cu `initRoleAuthGate` și ținte tactile Kiosk ≥ 56px | Server Core (REST + SSE) |
+| Public / UI Kiosk | `public/*.html`, `public/js/app.js` | Meniu digital SSR/filtre dietă, Stadiu comandă, Ospătar, KDS, Casier card/numerar, Monitor, Admin (inventar, raport zilnic cu defalcare extra-uri, utilizatori, export/reset) cu `initRoleAuthGate` și ținte tactile Kiosk ≥ 56px | Server Core (REST + SSE) |
 
 ## Data flow
 1. **Meniu & filtre dietă:** Clientul deschide `/menu` (SSR + JSON-LD) sau `GET /api/menu` ➔ Serverul calculează dinamic din stoc `is_available`, `standard_available`, `requires_omit`, `required_omit_ingredients` (`D-012`), `dietary_tags` și statusul ofertelor (`D-011`).
 2. **Comandă sau rezervare 10 min:** Clientul (public) sau Ospătarul (autentificat) trimite `POST /api/orders` (cu `confirm: true` sau `confirm: false` pentru rezervare 10 min) ➔ `pay_online: true` este respins (`400`, `D-009`) ➔ Serverul calculează autoritar totalul și reducerile (`D-004`, `D-011`) și execută `BEGIN IMMEDIATE` pe SQLite: scade ingredientele (omițând ingredientele secundare din `omit_ingredients`, `D-012`) și blochează varianta standard dacă un ingredient secundar are stoc 0 (`409`).
 3. **KDS & servire:** Comenzile confirmate intră în `plasată` și sunt emise prin SSE (`order:new`) către KDS (escaladate la 10–15 min și ≥15 min, `PATTERN-002`, `PATTERN-003`). Bucătarul (`bucatar`/`staff`/`admin`) trece comanda în `în preparare` / `gata`, iar Ospătarul (`ospatar`/`staff`/`admin`) în `servită` prin `POST /api/orders/:id/status` (`401`/`403` fără rol valid).
 4. **Solicitare plată & încasare exclusivă la Casier (`D-009`):** Clientul solicită nota la Casier (`POST /api/tables/:n/request-bill` cu `Card` sau `Numerar`). Casierul (`casier`/`staff`/`admin`) încasează consumația mesei via `POST /api/payments` ➔ marcarea automată `status='achitată'`, `payment_status='încasat'`, eliberarea mesei (`liberă`) și emiterea `nota_plata_<id>.pdf` (`D-007`).
-5. **Administrare & raport zilnic (`D-010`):** Administratorul (`admin`) accesează `/api/admin/daily-report`, `/api/admin/inventory`, `/api/admin/restock`, `/api/admin/users`, `/api/admin/history/export` (JSON/CSV) și `/api/ab/results`.
+5. **Administrare & raport zilnic (`D-010`):** Administratorul (`admin`) accesează `/api/admin/daily-report` (cu defalcare `top_dishes` exclusiv pe preparate și `top_extras`), `/api/admin/inventory`, `/api/admin/restock`, `/api/admin/users` și `/api/admin/history/export` (JSON/CSV).
 
 ## State and storage
 | What | Where | Owner | Notes |
@@ -48,7 +48,7 @@ Aplicație web pentru restaurant (**Restaurant Kon Tiki**, 12 mese — **P02**) 
 | Mese, Ingrediente, Rețete | `data/restaurant.db` | SQLite (`WAL`) | `tables`, `ingredients`, `dishes`, `recipe_items` (`is_removable`), `dish_extras` |
 | Oferte & Rezervări stoc | `data/restaurant.db` | SQLite (`WAL`) | `offers` (`active_days`, `priority`), `stock_reservations` (TTL 10 min, `expires_at`) |
 | Comenzi și Plăți | `data/restaurant.db` | SQLite (`WAL`) | `orders` (`applied_offers`, `discount_total`), `order_items` (`omitted_ingredients`), `payments` (`Card`/`Numerar`) |
-| Test A/B & Conturi RBAC | `data/restaurant.db` | SQLite (`WAL`) | `ab_events` (`extras_upsell_v1`), `admin_users` (`role`, `scrypt`), `admin_config` (secret HMAC sesiune) |
+| Conturi RBAC & Sesiuni | `data/restaurant.db` | SQLite (`WAL`) | `admin_users` (`role`, `scrypt`), `admin_config` (secret HMAC sesiune) |
 | Note de Plată PDF | `data/receipts/` | Server Core | Fișiere `nota_plata_<id>.pdf` generate la încasare în Casier |
 
 ## Configuration
@@ -64,7 +64,7 @@ Aplicație web pentru restaurant (**Restaurant Kon Tiki**, 12 mese — **P02**) 
 
 ## Build, deploy, runtime
 - Runtime: Node.js (>= 18; `node:24-slim` în `Dockerfile`) + volum persistent `./data:/app/data` în `docker-compose.yml`.
-- Teste automate: `npm test` (`node --test tests/**/*.test.js` — 8 suite, 61 teste).
+- Teste automate: `npm test` (`node --test tests/**/*.test.js` — 7 suite, 60 teste).
 - Linter registre agentice: `python3 docs/agents/tools/ledger-lint.py`.
 
 ## Boundaries

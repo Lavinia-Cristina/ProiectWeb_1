@@ -423,7 +423,7 @@
       border-radius: 0 0 var(--radius-lg) var(--radius-lg);
     }
 
-    /* Stiluri Test A/B pentru opțiuni Extra în modal */
+    /* Stiluri opțiuni Extra și modificatori în modal */
     .extra-option-card {
       display: flex;
       align-items: center;
@@ -437,22 +437,6 @@
       cursor: pointer;
       gap: 10px;
       user-select: none;
-    }
-    .extra-option-recommended {
-      border-color: var(--color-accent);
-      box-shadow: var(--shadow-card);
-    }
-    .extra-rec-badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px 7px;
-      border-radius: var(--radius-full);
-      background: var(--color-accent);
-      color: #ffffff;
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.2px;
-      white-space: nowrap;
     }
   </style>
 </head>
@@ -1181,64 +1165,6 @@
     let currentUnpaidTotal = 0;
     let currentTableHasUnreadyOrders = false;
 
-    // Test A/B (extras_upsell_v1): alocare 50/50 + preview via ?ab=A|B
-    const AB_EXPERIMENT = 'extras_upsell_v1';
-    let abVisitorId = localStorage.getItem('kt_ab_visitor_id') || '';
-    let abVariant = localStorage.getItem(`kt_ab_variant_${AB_EXPERIMENT}`) || 'A';
-
-    async function initAbTest() {
-      try {
-        const forcedParam = (urlParams.get('ab') || '').trim().toUpperCase();
-        const query = new URLSearchParams({ experiment: AB_EXPERIMENT });
-        if (abVisitorId) query.set('visitor_id', abVisitorId);
-        if (forcedParam === 'A' || forcedParam === 'B') query.set('force', forcedParam);
-
-        const res = await fetch(`/api/ab/assign?${query.toString()}`);
-        const data = await res.json();
-        if (data.success) {
-          abVisitorId = data.visitor_id;
-          abVariant = data.variant;
-          localStorage.setItem('kt_ab_visitor_id', abVisitorId);
-          if (!data.forced) {
-            localStorage.setItem(`kt_ab_variant_${AB_EXPERIMENT}`, abVariant);
-          }
-        }
-      } catch {}
-    }
-
-    function trackAbEvent(eventType, metadata = {}) {
-      if (!abVisitorId) {
-        abVisitorId = `ab-local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        localStorage.setItem('kt_ab_visitor_id', abVisitorId);
-      }
-      return fetch('/api/ab/event', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        keepalive: true,
-        body: JSON.stringify({
-          experiment: AB_EXPERIMENT,
-          variant: abVariant === 'B' ? 'B' : 'A',
-          visitor_id: abVisitorId,
-          event_type: eventType,
-          metadata
-        })
-      }).catch(() => {});
-    }
-
-    function getRecommendedExtraIdsForDish(dish) {
-      const cat = (dish && dish.category) || '';
-      if (cat === 'Ciorbe') {
-        return new Set(['extra_smantana', 'extra_ardei_murati', 'extra_paine']);
-      }
-      if (cat === 'Garnituri') {
-        return new Set(['extra_branza', 'extra_mujdei']);
-      }
-      if (cat.startsWith('Preparate') || cat === 'Pește' || cat === 'Oaie' || cat === 'Alte Preparate') {
-        return new Set(['extra_mujdei', 'extra_paine', 'extra_ceapa_rosie']);
-      }
-      return new Set(['extra_paine']);
-    }
-
     function openOrderModal(dishId) {
       const dish = allMenuData.find(d => d.id === dishId);
       if (!dish) return;
@@ -1297,34 +1223,23 @@
         document.getElementById('order-modal-extras-section').style.display = 'none';
       } else {
         document.getElementById('order-modal-extras-section').style.display = 'block';
-        const isVariantB = abVariant === 'B';
-        const recommendedIds = isVariantB ? getRecommendedExtraIdsForDish(dish) : new Set();
-
         if (extrasHeading) {
-          extrasHeading.textContent = isVariantB
-            ? '★ Completează preparatul — Recomandări Extra:'
-            : 'Opțiuni Extra (cantitate independentă, consumă stoc):';
+          extrasHeading.textContent = 'Opțiuni Extra (cantitate independentă, consumă stoc):';
         }
 
-        const orderedExtras = isVariantB
-          ? [...allExtrasData].sort((a, b) => Number(recommendedIds.has(b.id)) - Number(recommendedIds.has(a.id)))
-          : allExtrasData;
-
-        orderedExtras.forEach(ex => {
+        allExtrasData.forEach(ex => {
           selectedExtrasQty[ex.id] = 0;
-          const isRec = isVariantB && recommendedIds.has(ex.id);
           const unitNeed = Math.max(1, Number(ex.quantity || 1));
           const maxQty = Math.min(50, Math.floor(Number(ex.current_stock || 0) / unitNeed));
           const inStock = maxQty > 0;
           const row = document.createElement('div');
-          row.className = `extra-option-card ${isRec ? 'extra-option-recommended' : ''}`;
+          row.className = 'extra-option-card';
           row.style.cursor = 'default';
           if (!inStock) row.style.opacity = '0.55';
           row.innerHTML = `
             <div style="display:flex; flex-direction:column; gap:2px;">
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <span style="font-weight:600;">${escapeHtml(ex.name)}${!inStock ? ' (Stoc epuizat)' : ''}</span>
-                ${isRec ? '<span class="extra-rec-badge">★ Recomandat</span>' : ''}
               </div>
               <span style="font-weight:700; color:var(--color-primary); font-size:12px;">+${Number(ex.price).toFixed(2).replace('.', ',')} lei / buc.</span>
             </div>
@@ -1336,8 +1251,6 @@
           `;
           extrasContainer.appendChild(row);
         });
-
-        trackAbEvent('view', { dish_id: dish.id, category: dish.category });
       }
 
       updateOrderModalTotal();
@@ -1469,13 +1382,6 @@
         });
         const data = await res.json();
         if (data.success) {
-          if (confirmNow && currentOrderHasExtras && selectedExtras.length > 0) {
-            await trackAbEvent('conversion', {
-              dish_id: currentOrderingDish.id,
-              extras_count: selectedExtras.length,
-              order_id: data.order.order_id
-            });
-          }
           closeOrderModal();
           scheduleMenuReload();
           scheduleTableUnpaidReload();
@@ -1699,7 +1605,6 @@
     const scheduleMenuReload = debounce(loadMenu, 300);
     const scheduleTableUnpaidReload = debounce(loadTableUnpaidSummary, 180);
 
-    initAbTest();
     initClientMenu();
     loadTableUnpaidSummary();
 

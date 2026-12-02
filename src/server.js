@@ -230,20 +230,6 @@ function buildHistoryCsv(exportData) {
     ].map(escapeCsvCell).join(','));
   }
 
-  for (const v of (exportData.ab_testing && exportData.ab_testing.variants) || []) {
-    lines.push([
-      'Test_AB',
-      `${exportData.ab_testing.experiment}_${v.variant}`,
-      exportData.exported_at,
-      '',
-      `Câștigător: ${exportData.ab_testing.winner}`,
-      '',
-      '',
-      '',
-      `Afișări=${v.views}; Conversii=${v.conversions}; Rată=${v.conversion_rate}%`
-    ].map(escapeCsvCell).join(','));
-  }
-
   return `\uFEFF${lines.join('\r\n')}`;
 }
 
@@ -1102,7 +1088,7 @@ app.post('/api/admin/history/reset', requireAdminSession, (req, res) => {
     activeClientTable = 1;
     sseHub.broadcast('client:table_selected', { table_number: 1 });
     sseHub.broadcast('system:reset', { time: Date.now(), scope: 'history' });
-    res.json({ success: true, message: 'Istoricul (comenzi, plăți, Test A/B) a fost resetat.' });
+    res.json({ success: true, message: 'Istoricul (comenzi și plăți) a fost resetat.' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -1140,64 +1126,6 @@ app.post('/api/admin/reset', requireAdminSession, (req, res) => {
     res.json({ success: true, message: 'Baza de date a fost resetată cu datele inițiale Kon Tiki.' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// ==========================================
-// 7.1 RUTE TEST A/B (Experiment Extras Upsell)
-// ==========================================
-app.get('/api/ab/assign', (req, res) => {
-  try {
-    const experiment = typeof req.query.experiment === 'string' && req.query.experiment.trim()
-      ? req.query.experiment.trim()
-      : 'extras_upsell_v1';
-    const visitorId = typeof req.query.visitor_id === 'string' ? req.query.visitor_id.trim() : '';
-    const force = typeof req.query.force === 'string' ? req.query.force.trim().toUpperCase() : '';
-
-    const assigned = db.assignAbVariant(experiment, visitorId);
-    if (force === 'A' || force === 'B') {
-      assigned.variant = force;
-      assigned.forced = true;
-    } else if (force !== '') {
-      return res.status(400).json({ success: false, error: "Parametrul 'force' trebuie să fie 'A' sau 'B'." });
-    }
-
-    res.json({ success: true, ...assigned });
-  } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
-  }
-});
-
-app.post('/api/ab/event', (req, res) => {
-  try {
-    const { experiment, variant, visitor_id, event_type, metadata } = req.body || {};
-    const recorded = db.recordAbEvent({
-      experiment: experiment || 'extras_upsell_v1',
-      variant,
-      visitor_id,
-      event_type,
-      metadata
-    });
-    sseHub.broadcast('ab:event', {
-      experiment: recorded.experiment,
-      variant: recorded.variant,
-      event_type: recorded.event_type
-    });
-    res.status(201).json({ success: true, event: recorded });
-  } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
-  }
-});
-
-app.get('/api/ab/results', requireAdminSession, (req, res) => {
-  try {
-    const experiment = typeof req.query.experiment === 'string' && req.query.experiment.trim()
-      ? req.query.experiment.trim()
-      : 'extras_upsell_v1';
-    const results = db.getAbResults(experiment);
-    res.json({ success: true, ...results });
-  } catch (err) {
-    res.status(400).json({ success: false, error: err.message });
   }
 });
 

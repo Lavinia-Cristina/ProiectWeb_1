@@ -165,13 +165,20 @@ describe('Pasul 2 P02 & Cerințe Comune: Filtre Dietă, Raport Zilnic, Zile Happ
     });
     assert.equal(badDate.status, 400);
 
-    // Plasăm 2 comenzi (una încasată Card, una Numerar), le confirmăm în KDS ('gata') și scădem un ingredient sub pragul minim
+    // Plasăm 2 comenzi cu extra-uri (una încasată Card, una Numerar), le confirmăm în KDS ('gata') și scădem un ingredient sub pragul minim
     const ord1Data = await (await fetch(`${baseUrl}/api/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         table_number: 1,
-        items: [{ dish_id: 'ciorba_burta', quantity: 2 }]
+        items: [{
+          dish_id: 'ciorba_burta',
+          quantity: 2,
+          extras: [
+            { id: 'extra_smantana', quantity: 1 },
+            { id: 'extra_paine', quantity: 2 }
+          ]
+        }]
       })
     })).json();
     await fetch(`${baseUrl}/api/orders/${ord1Data.order.order_id}/status`, {
@@ -191,7 +198,11 @@ describe('Pasul 2 P02 & Cerințe Comune: Filtre Dietă, Raport Zilnic, Zile Happ
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         table_number: 2,
-        items: [{ dish_id: 'papanasi', quantity: 1 }]
+        items: [{
+          dish_id: 'papanasi',
+          quantity: 1,
+          extras: [{ id: 'extra_smantana', quantity: 1 }]
+        }]
       })
     })).json();
     await fetch(`${baseUrl}/api/orders/${ord2Data.order.order_id}/status`, {
@@ -217,13 +228,31 @@ describe('Pasul 2 P02 & Cerințe Comune: Filtre Dietă, Raport Zilnic, Zile Happ
     const rep = await repRes.json();
     assert.equal(rep.success, true);
     assert.equal(rep.date, today);
-    assert.ok(rep.sales.total_revenue >= 65.00); // 48 (2x24) + 17 (20 - 15% promo desert) = 65
-    assert.ok(rep.sales.card_total >= 48.00);
-    assert.ok(rep.sales.cash_total >= 17.00);
+    assert.ok(rep.sales.total_revenue >= 73.80); // (48 + 4.80) + (17 + 4.00) = 73.80
+    assert.ok(rep.sales.card_total >= 52.80);
+    assert.ok(rep.sales.cash_total >= 21.00);
     assert.ok(rep.sales.orders_count >= 2);
     assert.ok(Array.isArray(rep.top_dishes) && rep.top_dishes.length >= 2);
-    assert.equal(rep.top_dishes[0].dish_id, 'ciorba_burta');
-    assert.equal(rep.top_dishes[0].total_quantity, 2);
+
+    const topBurta = rep.top_dishes.find(d => d.dish_id === 'ciorba_burta');
+    const topPapanasi = rep.top_dishes.find(d => d.dish_id === 'papanasi');
+    assert.ok(topBurta);
+    assert.equal(topBurta.total_quantity, 2);
+    assert.equal(topBurta.total_revenue, 48.00); // exclusiv preparatul, fără extra smântână/pâine
+    assert.ok(topPapanasi);
+    assert.equal(topPapanasi.total_quantity, 1);
+    assert.equal(topPapanasi.total_revenue, 17.00); // exclusiv preparatul (20 - 15% promo desert), fără extra smântână
+
+    assert.ok(Array.isArray(rep.top_extras) && rep.top_extras.length >= 2);
+    const exSmantana = rep.top_extras.find(e => e.extra_id === 'extra_smantana');
+    const exPaine = rep.top_extras.find(e => e.extra_id === 'extra_paine');
+    assert.ok(exSmantana);
+    assert.equal(exSmantana.total_quantity, 2);
+    assert.equal(exSmantana.total_revenue, 8.00);
+    assert.ok(exPaine);
+    assert.equal(exPaine.total_quantity, 2);
+    assert.equal(exPaine.total_revenue, 0.80);
+
     assert.ok(rep.low_stock_ingredients.some(i => i.id === 'burta_vita' && i.current_stock === 4));
 
     // Dată veche fără comenzi
@@ -234,10 +263,13 @@ describe('Pasul 2 P02 & Cerințe Comune: Filtre Dietă, Raport Zilnic, Zile Happ
     const emptyRep = await emptyRepRes.json();
     assert.equal(emptyRep.sales.total_revenue, 0);
     assert.equal(emptyRep.top_dishes.length, 0);
+    assert.equal(emptyRep.top_extras.length, 0);
 
     const adminHtml = fs.readFileSync(path.join(__dirname, '../public/admin.html'), 'utf8');
     assert.match(adminHtml, /\/api\/admin\/daily-report/);
     assert.match(adminHtml, /id="daily-report-date"/);
+    assert.match(adminHtml, /id="daily-report-top-extras-tbody"/);
+    assert.match(adminHtml, /Extra-uri Comandate/);
   });
 
   // ==============================================================
@@ -403,7 +435,7 @@ describe('Pasul 2 P02 & Cerințe Comune: Filtre Dietă, Raport Zilnic, Zile Happ
       headers: { 'Content-Type': 'application/json', Cookie: staffCookie },
       body: JSON.stringify({ ingredient_id: 'paine', quantity: 5 })
     })).status, 403);
-    assert.equal((await fetch(`${baseUrl}/api/ab/results`, { headers: { Cookie: staffCookie } })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/admin/history/export?format=json`, { headers: { Cookie: staffCookie } })).status, 403);
     assert.equal((await fetch(`${baseUrl}/api/admin/users`, { headers: { Cookie: staffCookie } })).status, 403);
 
     // 5.4 Creare cont granular ('casier' și 'bucatar') din Admin cu parolă hash-uită în SQLite

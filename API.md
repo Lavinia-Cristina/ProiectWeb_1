@@ -57,7 +57,6 @@ Dacă `STAFF_ACCESS_TOKEN` este configurat și cererea nu are header valid `x-st
 - `payment:done` — `{ payment_id, table_number, total_amount, payment_method, payment_status, table_freed, pdf_url }`
 - `reservation:expired` — `{ order_ids, table_number? }`
 - `client:table_selected` — `{ table_number }`
-- `ab:event` — `{ experiment, variant, event_type }`
 - `system:reset` — `{ time, scope }`
 
 ---
@@ -180,20 +179,12 @@ Servește PDF-ul doar dacă numele respectă `^(nota_plata|bon)_[a-zA-Z0-9_-]+\.
 | `POST` | `/api/auth/login` | Public | Autentificare orice rol valid (`admin`, `staff`, `ospatar`, `bucatar`, `casier`); setează cookie `kt_admin_session` (`503` dacă nu există conturi configurate, `401` credențiale greșite) |
 | `POST` | `/api/admin/login` | Public | Autentificare strictă pentru rol `admin` (`403` dacă rolul nu este `admin`) |
 | `POST` | `/api/auth/logout`, `/api/admin/logout` | Public | Șterge cookie-ul `kt_admin_session` |
-| `GET` | `/api/admin/daily-report?date=YYYY-MM-DD` | `admin` | Raport zilnic: total vânzări LEI, nr. comenzi, defalcare Card/Numerar, top 10 preparate, ingrediente cu `current_stock <= min_threshold` |
+| `GET` | `/api/admin/daily-report?date=YYYY-MM-DD` | `admin` | Raport zilnic: total vânzări LEI, nr. comenzi, defalcare Card/Numerar, top 10 preparate (`top_dishes`, exclusiv valoarea preparatelor fără extra-uri), extra-uri comandate agregate (`top_extras`: `extra_id`, `extra_name`, `total_quantity`, `total_revenue`) și ingrediente cu `current_stock <= min_threshold` |
 | `GET` | `/api/admin/users` | `admin` | Listează conturile din SQLite (`id`, `username`, `role`, `created_at` — fără hash-uri) |
 | `POST` | `/api/admin/users` | `admin` | Creează utilizator cu parolă hash-uită `scrypt` (`username`, `password`, `role`) |
 | `DELETE` | `/api/admin/users/:username` | `admin` | Șterge un utilizator |
 | `GET` | `/api/admin/inventory` | `admin` | Inventarul complet al celor 21 ingrediente |
 | `POST` | `/api/admin/restock` | `admin` | Aprovizionare ingredient (`{ ingredient_id, quantity }`); emite `stock:update` |
-| `GET` | `/api/admin/history/export?format=json\|csv` | `admin` | Export comenzi, plăți și rezultate Test A/B în JSON sau CSV UTF-8 BOM (protecție CSV formula injection) |
+| `GET` | `/api/admin/history/export?format=json\|csv` | `admin` | Export comenzi și plăți în JSON sau CSV UTF-8 BOM (protecție CSV formula injection) |
 | `POST` | `/api/admin/history/reset` | `admin` | Resetează istoricul operațional păstrând stocul și conturile; emite `system:reset` |
 | `POST` | `/api/admin/reset` | `admin` | Re-populează întreaga bază cu datele de seed Kon Tiki |
-
----
-
-## 10. Rute Test A/B (`extras_upsell_v1` — PATTERN-004)
-
-- `GET /api/ab/assign?experiment=extras_upsell_v1&visitor_id=...&force=A|B` *(Public)* — alocare deterministă 50/50 pe SHA-256 (`400` la `force` invalid)
-- `POST /api/ab/event` *(Public)* — înregistrează eveniment `view` sau `conversion` (`201 Created`) și emite `ab:event`
-- `GET /api/ab/results?experiment=extras_upsell_v1` *(`admin`)* — statistici afișări, conversii și rată de conversie per variantă

@@ -73,12 +73,12 @@
 ## D-010 · Autentificare și autorizare pe roluri (RBAC) cu sesiune HttpOnly pe server pentru personal și administrator
 - **Status:** approved
 - **Date:** 2026-12-01
-- **Rule:** Toate rutele de personal și administrare (`/waiter`, `/kds`, `/cashier`, `/monitor`, `/admin` și endpoint-urile `/api/orders`, `/api/orders/:id/status`, `/api/payments`, `/api/tables?staff=1`, `/api/tables/:n/status`, `/api/admin/*`, `/api/ab/results`) sunt protejate pe server prin autentificare cu parole hash-uite (`scrypt` + salt aleator) și sesiune cookie `HttpOnly` semnată HMAC, cu verificare strictă de rol (`admin` și `staff`, plus roluri granulare `ospatar`, `bucatar`, `casier`): `401` pentru neautentificat și `403` pentru rol insuficient. Accesul Client (`/menu`, `/client-menu.html`, `/order-status.html`, plasarea comenzilor, rezervarea de 10 min și solicitarea plății la Casier) rămâne public fără cont. Credențialele inițiale se configurează prin variabile de mediu sau conturi create din Admin, fără parole hardcodate în Git.
+- **Rule:** Toate rutele de personal și administrare (`/waiter`, `/kds`, `/cashier`, `/monitor`, `/admin` și endpoint-urile `/api/orders`, `/api/orders/:id/status`, `/api/payments`, `/api/tables?staff=1`, `/api/tables/:n/status`, `/api/admin/*`) sunt protejate pe server prin autentificare cu parole hash-uite (`scrypt` + salt aleator) și sesiune cookie `HttpOnly` semnată HMAC, cu verificare strictă de rol (`admin` și `staff`, plus roluri granulare `ospatar`, `bucatar`, `casier`): `401` pentru neautentificat și `403` pentru rol insuficient. Accesul Client (`/menu`, `/client-menu.html`, `/order-status.html`, plasarea comenzilor, rezervarea de 10 min și solicitarea plății la Casier) rămâne public fără cont. Credențialele inițiale se configurează prin variabile de mediu sau conturi create din Admin, fără parole hardcodate în Git.
 - **Why:** Îndeplinește Cerințele Tehnice Comune privind autentificarea și autorizarea reală pe minim 2 roluri verificate pe server, protejând operațiunile de personal și datele de administrare.
 - **Rejected:** Accesul deschis neautentificat pe rutele operaționale (PATTERN-001 înlocuit de PATTERN-005), ascunderea doar în UI sau stocarea de parole implicite hardcodate în cod.
 - **Evidence:** Aprobat de utilizator în planul Pasul 2 la 2026-12-01; verificat prin `tests/p02Completion.test.js` (#2, #5) și `tests/adminAuthAndHistory.test.js`.
 - **Source:** Cerințe Tehnice Comune P02 & `src/server.js`, `src/db/database.js`
-- **Confirmed:** 2026-12-01
+- **Confirmed:** 2026-12-02
 
 ## D-011 · Motor de oferte cu prioritate explicită, zile active și non-cumulare pe articol
 - **Status:** approved
@@ -103,12 +103,12 @@
 ## D-013 · Persistență embedded SQLite în mod WAL cu volum persistent și tranzacții locale
 - **Status:** approved
 - **Date:** 2026-12-01
-- **Rule:** Persistența datelor (mese, stocuri, rețete, comenzi, rezervări temporare, plăți, oferte, evenimente A/B, conturi utilizatori) folosește modulul nativ `node:sqlite` (`DatabaseSync`) în mod `WAL` (`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000`), cu fișierul stocat pe volum persistent (`DB_PATH`, implicit `./data/restaurant.db` / `/app/data/restaurant.db` în Docker) și tranzacții `BEGIN IMMEDIATE` / `ROLLBACK` pentru scăderea atomică a stocurilor.
+- **Rule:** Persistența datelor (mese, stocuri, rețete, comenzi, rezervări temporare, plăți, oferte, conturi utilizatori) folosește modulul nativ `node:sqlite` (`DatabaseSync`) în mod `WAL` (`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000`), cu fișierul stocat pe volum persistent (`DB_PATH`, implicit `./data/restaurant.db` / `/app/data/restaurant.db` în Docker) și tranzacții `BEGIN IMMEDIATE` / `ROLLBACK` pentru scăderea atomică a stocurilor.
 - **Why:** Oferă atomicitatate garantată la plasarea concomitentă a comenzilor fără costul operațional al unui server de baze de date separat, fiind ușor de implementat, testat în memorie/`os.tmpdir()` și rulat într-un singur container Docker.
 - **Rejected:** Server extern PostgreSQL/MySQL în container suplimentar sau stocare în fișiere JSON fără locking tranzacțional.
 - **Evidence:** Implementat în `src/db/database.js`, configurat pentru deploy în `docker-compose.yml` (`./data:/app/data`), verificat împotriva double-booking și stoc negativ în `tests/atomicStock.test.js` și `tests/offersAndReservations.test.js`.
 - **Source:** `src/db/database.js`, `docker-compose.yml`, `REJECTED.md`
-- **Confirmed:** 2026-12-01
+- **Confirmed:** 2026-12-02
 
 ## D-014 · Blocare plată și solicitare notă înainte de confirmarea KDS („gata”) și cantități independente per Extra
 - **Status:** approved

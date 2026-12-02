@@ -154,7 +154,7 @@ describe('Admin Auth & History Download/Reset Tests', () => {
   });
 
   it('3. Exportă istoricul în format JSON și CSV, apoi resetează istoricul păstrând stocul și contul Admin', async () => {
-    // Plasăm o comandă, o încasăm cu Cardul prin Casier și înregistrăm un eveniment A/B
+    // Plasăm o comandă și o încasăm cu Cardul prin Casier
     const ordRes = await fetch(`${baseUrl}/api/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -184,17 +184,6 @@ describe('Admin Auth & History Download/Reset Tests', () => {
     });
     assert.equal(payRes.status, 201);
 
-    await fetch(`${baseUrl}/api/ab/event`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        experiment: 'extras_upsell_v1',
-        variant: 'B',
-        visitor_id: 'v-hist-1',
-        event_type: 'view'
-      })
-    });
-
     // Verificăm stocul scăzut pentru burta_vita (inițial 60 -> 59)
     const invBefore = await (await fetch(`${baseUrl}/api/admin/inventory`, {
       headers: { Cookie: sessionCookie }
@@ -211,7 +200,7 @@ describe('Admin Auth & History Download/Reset Tests', () => {
     const jsonBody = await jsonRes.json();
     assert.ok(jsonBody.orders.length >= 1);
     assert.ok(jsonBody.payments.length >= 1);
-    assert.ok(jsonBody.ab_testing.total_views >= 1);
+    assert.equal(jsonBody.ab_testing, undefined);
 
     // Download CSV
     const csvRes = await fetch(`${baseUrl}/api/admin/history/export?format=csv`, {
@@ -224,6 +213,7 @@ describe('Admin Auth & History Download/Reset Tests', () => {
     const csvText = csvBuf.toString('utf8');
     assert.match(csvText, /Comandă/);
     assert.match(csvText, /Plată/);
+    assert.doesNotMatch(csvText, /Test_AB/);
 
     // Resetare istoric (fără a șterge stocurile sau contul admin)
     const resetRes = await fetch(`${baseUrl}/api/admin/history/reset`, {
@@ -238,7 +228,6 @@ describe('Admin Auth & History Download/Reset Tests', () => {
     })).json();
     assert.equal(afterJson.orders.length, 0);
     assert.equal(afterJson.payments.length, 0);
-    assert.equal(afterJson.ab_testing.total_views, 0);
 
     // Stocul burta_vita rămâne 59, iar masa 2 devine liberă
     const invAfter = await (await fetch(`${baseUrl}/api/admin/inventory`, {

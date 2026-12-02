@@ -254,7 +254,7 @@
         <div>
           <h2 class="card-header-title">📊 Raport Zilnic Operațional</h2>
           <div style="font-size:12px; color:var(--color-text-muted);">
-            Total vânzări pe zi (Card &amp; Numerar), top preparate comandate și ingrediente sub pragul minim de alertă.
+            Total vânzări pe zi (Card &amp; Numerar), top preparate comandate, extra-uri comandate și ingrediente sub pragul minim de alertă.
           </div>
         </div>
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
@@ -274,7 +274,7 @@
         <span class="badge badge-warning" id="dr-low-stock-count">⚠️ Stoc sub prag: 0</span>
       </div>
 
-      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-md);">
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: var(--space-md);">
         <div style="overflow-x:auto;">
           <h3 style="font-size:15px; font-weight:700; margin-bottom:8px; color:var(--color-primary);">🏆 Top Preparate Comandate</h3>
           <table class="inventory-table">
@@ -288,6 +288,22 @@
             </thead>
             <tbody id="daily-report-top-dishes-tbody">
               <tr><td colspan="4" style="text-align:center; padding:16px; color:var(--color-text-muted);">Se încarcă...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <h3 style="font-size:15px; font-weight:700; margin-bottom:8px; color:var(--color-primary);">➕ Extra-uri Comandate</h3>
+          <table class="inventory-table">
+            <thead>
+              <tr>
+                <th>Extra</th>
+                <th>Cantitate</th>
+                <th>Valoare</th>
+              </tr>
+            </thead>
+            <tbody id="daily-report-top-extras-tbody">
+              <tr><td colspan="3" style="text-align:center; padding:16px; color:var(--color-text-muted);">Se încarcă...</td></tr>
             </tbody>
           </table>
         </div>
@@ -390,46 +406,6 @@
       </div>
     </section>
 
-    <!-- Card 1.5: Rezultate Experiment Test A/B -->
-    <section class="admin-card" aria-label="Rezultate Test A/B">
-      <div class="card-header-row">
-        <div>
-          <h2 class="card-header-title">🧪 Test A/B: Recomandări Extra în Meniul Digital</h2>
-          <div style="font-size:12px; color:var(--color-text-muted);">
-            Experiment <code>extras_upsell_v1</code> · Compară rata de comenzi cu Extra între <strong>Varianta A</strong> (listă standard) și <strong>Varianta B</strong> (recomandări evidențiate).
-          </div>
-        </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <a href="/client-menu.html?ab=A" target="_blank" class="btn btn-secondary" style="padding:6px 10px; font-size:12px;">👁️ Demo Varianta A</a>
-          <a href="/client-menu.html?ab=B" target="_blank" class="btn btn-secondary" style="padding:6px 10px; font-size:12px;">👁️ Demo Varianta B</a>
-          <button class="btn btn-secondary" style="padding:6px 10px; font-size:12px;" onclick="loadAbResults()">🔄 Actualizează</button>
-        </div>
-      </div>
-
-      <div class="orders-stats-row">
-        <span class="badge badge-info" id="ab-stat-views">Afișări totale: 0</span>
-        <span class="badge badge-success" id="ab-stat-conversions">Comenzi cu Extra: 0</span>
-        <span class="badge badge-warning" id="ab-stat-winner">Status: date insuficiente</span>
-      </div>
-
-      <div style="overflow-x: auto;">
-        <table class="inventory-table">
-          <thead>
-            <tr>
-              <th>Variantă</th>
-              <th>Configurație UI (Modal Comandă)</th>
-              <th>Afișări (View)</th>
-              <th>Conversii (Extra)</th>
-              <th>Rată de Conversie</th>
-            </tr>
-          </thead>
-          <tbody id="ab-results-tbody">
-            <tr><td colspan="5" style="text-align:center; padding:16px; color:var(--color-text-muted);">Se încarcă statisticile Testului A/B...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
     <!-- Card 2: Inventar Ingrediente & Aprovizionare -->
     <section class="admin-card" aria-label="Inventar Ingrediente">
       <div class="card-header-row">
@@ -467,7 +443,7 @@
         <span class="badge badge-warning">Operațiune Manager</span>
       </div>
       <p style="font-size:13px; color:var(--color-text-muted);">
-        Puteți descărca istoricul complet (comenzi, plăți și rezultate Test A/B) înainte de a reseta istoricul sau întreaga bază de date.
+        Puteți descărca istoricul complet (comenzi și plăți) înainte de a reseta istoricul sau întreaga bază de date.
       </p>
       <div style="display:flex; gap:var(--space-sm); flex-wrap:wrap;">
         <button type="button" class="btn btn-secondary" onclick="downloadAdminHistory('csv')">
@@ -477,7 +453,7 @@
           📥 Descarcă Istoric (JSON)
         </button>
         <button type="button" class="btn btn-danger" onclick="openResetModal('history')">
-          🗑️ Resetează Istoricul (Comenzi, Plăți &amp; A/B)
+          🗑️ Resetează Istoricul (Comenzi &amp; Plăți)
         </button>
         <button type="button" class="btn btn-danger" onclick="openResetModal('full')">
           ⚠️ Resetează Tot la Seed Inițial
@@ -625,7 +601,6 @@
         initDailyReportDate();
         loadDailyReport();
         loadAdminOrders();
-        loadAbResults();
         loadInventory();
         loadAdminUsers();
       } else {
@@ -735,11 +710,11 @@
 
       if (pendingResetMode === 'full') {
         titleEl.textContent = '⚠️ Resetare Completă la Seed Inițial';
-        descEl.textContent = 'Această acțiune va șterge toate comenzile, plățile și statisticile Testului A/B, va elibera mesele 1–12 și va reseta stocurile de ingrediente la valorile inițiale (contul de administrator rămâne salvat).';
+        descEl.textContent = 'Această acțiune va șterge toate comenzile și plățile, va elibera mesele 1–12 și va reseta stocurile de ingrediente la valorile inițiale (contul de administrator rămâne salvat).';
         confirmBtn.textContent = 'Confirmă Resetarea Completă';
       } else {
-        titleEl.textContent = '🗑️ Resetare Istoric (Comenzi, Plăți & Test A/B)';
-        descEl.textContent = 'Această acțiune va șterge istoricul comenzilor, încasărilor și evenimentele Testului A/B și va elibera mesele 1–12, păstrând stocurile curente și contul de administrator.';
+        titleEl.textContent = '🗑️ Resetare Istoric (Comenzi & Plăți)';
+        descEl.textContent = 'Această acțiune va șterge istoricul comenzilor și încasărilor și va elibera mesele 1–12, păstrând stocurile curente și contul de administrator.';
         confirmBtn.textContent = 'Confirmă Resetarea Istoricului';
       }
       document.getElementById('reset-history-modal').classList.add('open');
@@ -764,7 +739,7 @@
           currentOrdersPage = 0;
           scheduleInventoryReload();
           scheduleAdminOrdersReload();
-          scheduleAbReload();
+          scheduleDailyReportReload();
         } else {
           showToast(`Eroare: ${data.error}`, 'error');
         }
@@ -977,55 +952,6 @@
       }
     }
 
-    async function loadAbResults() {
-      try {
-        const res = await adminFetch('/api/ab/results?experiment=extras_upsell_v1');
-        if (res.status === 401 || res.status === 403) return;
-        const data = await res.json();
-        const tbody = document.getElementById('ab-results-tbody');
-        if (!data.success || !tbody) return;
-
-        document.getElementById('ab-stat-views').textContent = `Afișări totale: ${data.total_views}`;
-        document.getElementById('ab-stat-conversions').textContent = `Comenzi cu Extra: ${data.total_conversions}`;
-
-        const winnerEl = document.getElementById('ab-stat-winner');
-        if (data.winner === 'A' || data.winner === 'B') {
-          winnerEl.className = 'badge badge-success';
-          winnerEl.textContent = `🏆 Câștigător: Varianta ${data.winner} (+${data.uplift_pct} pp)`;
-        } else if (data.winner === 'egal') {
-          winnerEl.className = 'badge badge-info';
-          winnerEl.textContent = '⚖️ Egalitate între variante';
-        } else {
-          winnerEl.className = 'badge badge-warning';
-          winnerEl.textContent = '⏳ Date insuficiente (deschideți A și B)';
-        }
-
-        const descriptions = {
-          A: 'Control: listă standard alfabetică fără etichete de recomandare',
-          B: 'Test: extra-uri potrivite preparatului afișate primele cu badge ★ Recomandat'
-        };
-
-        tbody.innerHTML = '';
-        for (const v of data.variants || []) {
-          const isWinner = data.winner === v.variant;
-          const tr = document.createElement('tr');
-          tr.innerHTML = `
-            <td>
-              <span class="badge ${v.variant === 'B' ? 'badge-warning' : 'badge-info'}">Varianta ${escapeHtml(v.variant)}</span>
-              ${isWinner ? '<span class="badge badge-success" style="margin-left:4px;">★ Lider</span>' : ''}
-            </td>
-            <td style="font-size:12px; color:var(--color-text-muted);">${escapeHtml(descriptions[v.variant] || '')}</td>
-            <td><strong>${v.views}</strong> <span style="font-size:11px; color:var(--color-text-muted);">(${v.unique_views} unici)</span></td>
-            <td><strong>${v.conversions}</strong> <span style="font-size:11px; color:var(--color-text-muted);">(${v.unique_conversions} unici)</span></td>
-            <td><strong style="color:var(--color-primary); font-size:15px;">${Number(v.conversion_rate).toFixed(2).replace('.', ',')}%</strong></td>
-          `;
-          tbody.appendChild(tr);
-        }
-      } catch (err) {
-        console.error('Eroare statistici Test A/B:', err);
-      }
-    }
-
     function initDailyReportDate() {
       const dateInput = document.getElementById('daily-report-date');
       if (dateInput && !dateInput.value) {
@@ -1064,6 +990,22 @@
               <td>${Number(d.total_revenue).toFixed(2).replace('.', ',')} lei</td>
             </tr>
           `).join('');
+        }
+
+        const extrasTbody = document.getElementById('daily-report-top-extras-tbody');
+        const extrasList = data.top_extras || [];
+        if (extrasTbody) {
+          if (extrasList.length === 0) {
+            extrasTbody.innerHTML = '<tr><td colspan="3" style="text-align:center; padding:14px; color:var(--color-text-muted);">Niciun extra comandat pentru această dată.</td></tr>';
+          } else {
+            extrasTbody.innerHTML = extrasList.map(ex => `
+              <tr>
+                <td><strong>${escapeHtml(ex.extra_name)}</strong></td>
+                <td><strong>${Number(ex.total_quantity)}</strong></td>
+                <td>${Number(ex.total_revenue).toFixed(2).replace('.', ',')} lei</td>
+              </tr>
+            `).join('');
+          }
         }
 
         const lowTbody = document.getElementById('daily-report-low-stock-tbody');
@@ -1151,7 +1093,6 @@
 
     const scheduleAdminOrdersReload = debounce(() => { if (isAdminAuthenticated) loadAdminOrders(); }, 180);
     const scheduleInventoryReload = debounce(() => { if (isAdminAuthenticated) loadInventory(); }, 180);
-    const scheduleAbReload = debounce(() => { if (isAdminAuthenticated) loadAbResults(); }, 180);
     const scheduleDailyReportReload = debounce(() => { if (isAdminAuthenticated) loadDailyReport(); }, 200);
 
     checkAdminSession();
@@ -1161,12 +1102,10 @@
     sseClient.on('order:new', () => { scheduleInventoryReload(); scheduleAdminOrdersReload(); scheduleDailyReportReload(); });
     sseClient.on('order:status', scheduleAdminOrdersReload);
     sseClient.on('payment:done', () => { scheduleAdminOrdersReload(); scheduleDailyReportReload(); });
-    sseClient.on('ab:event', scheduleAbReload);
     sseClient.on('system:reset', () => {
       currentOrdersPage = 0;
       scheduleInventoryReload();
       scheduleAdminOrdersReload();
-      scheduleAbReload();
       scheduleDailyReportReload();
     });
   </script>

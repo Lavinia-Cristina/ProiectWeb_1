@@ -133,18 +133,7 @@ class RestaurantDB {
         paid_at INTEGER NOT NULL
       );
 
-      -- 10. Evenimente Test A/B (experimente UX / conversie)
-      CREATE TABLE IF NOT EXISTS ab_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        experiment TEXT NOT NULL,
-        variant TEXT NOT NULL CHECK(variant IN ('A', 'B')),
-        visitor_id TEXT NOT NULL,
-        event_type TEXT NOT NULL CHECK(event_type IN ('view', 'conversion')),
-        metadata TEXT,
-        created_at INTEGER NOT NULL
-      );
-
-      -- 11. Conturi Utilizatori (Roluri: admin, staff, ospatar, bucatar, casier) & Configurație Sesiune
+      -- 10. Conturi Utilizatori (Roluri: admin, staff, ospatar, bucatar, casier) & Configurație Sesiune
       CREATE TABLE IF NOT EXISTS admin_users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT NOT NULL UNIQUE,
@@ -191,9 +180,9 @@ class RestaurantDB {
       CREATE INDEX IF NOT EXISTS idx_orders_active_placed ON orders(placed_at) WHERE status != 'achitată';
       CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
       CREATE INDEX IF NOT EXISTS idx_payments_paid_at ON payments(paid_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_ab_events_exp_var ON ab_events(experiment, variant, event_type);
       CREATE INDEX IF NOT EXISTS idx_stock_res_expires ON stock_reservations(expires_at);
       CREATE INDEX IF NOT EXISTS idx_stock_res_order ON stock_reservations(order_id);
+      DROP TABLE IF EXISTS ab_events;
     `);
 
     try {
@@ -1633,128 +1622,6 @@ class RestaurantDB {
   }
 
   /**
-   * Alocă determinist (50% A / 50% B) varianta de test A/B pe baza experimentului și visitor_id.
-   */
-  assignAbVariant(experiment = 'extras_upsell_v1', visitorId = '') {
-    const cleanExp = String(experiment || '').trim();
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(cleanExp)) {
-      throw new Error('Nume experiment invalid.');
-    }
-    const cleanVisitor = String(visitorId || '').trim() || `ab-${crypto.randomUUID()}`;
-    if (cleanVisitor.length > 128) {
-      throw new Error('Identificator vizitator invalid.');
-    }
-    const digest = crypto.createHash('sha256').update(`${cleanExp}:${cleanVisitor}`).digest();
-    const variant = digest[0] % 2 === 0 ? 'A' : 'B';
-    return { experiment: cleanExp, visitor_id: cleanVisitor, variant };
-  }
-
-  /**
-   * Înregistrează un eveniment A/B ('view' sau 'conversion') în baza de date SQLite.
-   */
-  recordAbEvent({ experiment, variant, visitor_id, event_type, metadata = null }) {
-    const cleanExp = String(experiment || '').trim();
-    const cleanVisitor = String(visitor_id || '').trim();
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(cleanExp)) {
-      throw new Error('Nume experiment invalid.');
-    }
-    if (variant !== 'A' && variant !== 'B') {
-      throw new Error("Varianta trebuie să fie 'A' sau 'B'.");
-    }
-    if (event_type !== 'view' && event_type !== 'conversion') {
-      throw new Error("Tipul evenimentului trebuie să fie 'view' sau 'conversion'.");
-    }
-    if (!cleanVisitor || cleanVisitor.length > 128) {
-      throw new Error('Identificator vizitator invalid.');
-    }
-
-    const metaJson = metadata && typeof metadata === 'object' ? JSON.stringify(metadata) : null;
-    const now = Date.now();
-    const info = this.db.prepare(`
-      INSERT INTO ab_events (experiment, variant, visitor_id, event_type, metadata, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(cleanExp, variant, cleanVisitor, event_type, metaJson, now);
-
-    return {
-      id: Number(info.lastInsertRowid),
-      experiment: cleanExp,
-      variant,
-      visitor_id: cleanVisitor,
-      event_type,
-      created_at: now
-    };
-  }
-
-  /**
-   * Calculează statisticile comparative (afișări, conversii, rată de conversie și câștigător) pentru un experiment A/B.
-   */
-  getAbResults(experiment = 'extras_upsell_v1') {
-    const cleanExp = String(experiment || '').trim();
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(cleanExp)) {
-      throw new Error('Nume experiment invalid.');
-    }
-
-    const rows = this.db.prepare(`
-      SELECT
-        variant,
-        SUM(CASE WHEN event_type = 'view' THEN 1 ELSE 0 END) AS views,
-        SUM(CASE WHEN event_type = 'conversion' THEN 1 ELSE 0 END) AS conversions,
-        COUNT(DISTINCT CASE WHEN event_type = 'view' THEN visitor_id END) AS unique_views,
-        COUNT(DISTINCT CASE WHEN event_type = 'conversion' THEN visitor_id END) AS unique_conversions
-      FROM ab_events
-      WHERE experiment = ?
-      GROUP BY variant
-    `).all(cleanExp);
-
-    const byVariant = {
-      A: { variant: 'A', views: 0, conversions: 0, conversion_rate: 0, unique_views: 0, unique_conversions: 0 },
-      B: { variant: 'B', views: 0, conversions: 0, conversion_rate: 0, unique_views: 0, unique_conversions: 0 }
-    };
-
-    for (const r of rows) {
-      const views = Number(r.views || 0);
-      const conversions = Number(r.conversions || 0);
-      const rate = views > 0 ? Number(((conversions / views) * 100).toFixed(2)) : 0;
-      byVariant[r.variant] = {
-        variant: r.variant,
-        views,
-        conversions,
-        conversion_rate: rate,
-        unique_views: Number(r.unique_views || 0),
-        unique_conversions: Number(r.unique_conversions || 0)
-      };
-    }
-
-    const totalViews = byVariant.A.views + byVariant.B.views;
-    const totalConversions = byVariant.A.conversions + byVariant.B.conversions;
-
-    let winner = 'date insuficiente';
-    let uplift_pct = 0;
-    if (byVariant.A.views > 0 && byVariant.B.views > 0) {
-      const rateA = byVariant.A.conversion_rate;
-      const rateB = byVariant.B.conversion_rate;
-      if (rateB > rateA) {
-        winner = 'B';
-        uplift_pct = Number((rateB - rateA).toFixed(2));
-      } else if (rateA > rateB) {
-        winner = 'A';
-        uplift_pct = Number((rateA - rateB).toFixed(2));
-      } else {
-        winner = 'egal';
-      }
-    }
-
-    return {
-      experiment: cleanExp,
-      variants: [byVariant.A, byVariant.B],
-      total_views: totalViews,
-      total_conversions: totalConversions,
-      winner,
-      uplift_pct
-    };
-  }
-
-  /**
    * Returnează sau generează cheia HMAC pentru semnarea sesiunii Admin (salvată local în SQLite).
    */
   getOrCreateSessionSecret() {
@@ -1871,8 +1738,8 @@ class RestaurantDB {
 
   /**
    * Generează raportul zilnic operațional pentru o dată calendaristică YYYY-MM-DD:
-   * vânzări (total, defalcare Card/Numerar, nr. comenzi), top preparate comandate
-   * și ingrediente cu stoc sub pragul minim (current_stock <= min_threshold).
+   * vânzări (total, defalcare Card/Numerar, nr. comenzi), top preparate comandate (exclusiv valoarea preparatului),
+   * extra-uri comandate agregate și ingrediente cu stoc sub pragul minim (current_stock <= min_threshold).
    */
   getDailyReport(dateStr) {
     let cleanDate = dateStr ? String(dateStr).trim() : '';
@@ -1916,28 +1783,83 @@ class RestaurantDB {
         AND status NOT IN ('neconfirmată', 'expirată', 'anulată')
     `).get(startMs, endMs);
 
-    const topDishes = this.db.prepare(`
+    const round2 = (v) => Math.round((Number(v || 0) + Number.EPSILON) * 100) / 100;
+
+    const itemRows = this.db.prepare(`
       SELECT
         oi.dish_id,
         d.name AS dish_name,
         d.category,
-        SUM(oi.quantity) AS total_quantity,
-        ROUND(SUM(oi.item_price), 2) AS total_revenue
+        oi.quantity,
+        oi.item_price,
+        oi.selected_extras
       FROM order_items oi
       JOIN orders o ON o.id = oi.order_id
       JOIN dishes d ON d.id = oi.dish_id
       WHERE o.placed_at >= ? AND o.placed_at < ?
         AND o.status NOT IN ('neconfirmată', 'expirată', 'anulată')
-      GROUP BY oi.dish_id, d.name, d.category
-      ORDER BY total_quantity DESC, total_revenue DESC, d.name ASC
-      LIMIT 10
-    `).all(startMs, endMs).map(r => ({
-      dish_id: r.dish_id,
-      dish_name: r.dish_name,
-      category: r.category,
-      total_quantity: Number(r.total_quantity || 0),
-      total_revenue: Number(r.total_revenue || 0)
-    }));
+    `).all(startMs, endMs);
+
+    const dishesMap = new Map();
+    const extrasMap = new Map();
+
+    for (const row of itemRows) {
+      const qty = Number(row.quantity || 0);
+      let parsedExtras = [];
+      if (row.selected_extras) {
+        try {
+          const raw = JSON.parse(row.selected_extras);
+          if (Array.isArray(raw)) parsedExtras = raw;
+        } catch {}
+      }
+
+      let rowExtrasRevenue = 0;
+      for (const ex of parsedExtras) {
+        if (!ex || typeof ex !== 'object') continue;
+        const extraId = String(ex.id || '').trim();
+        if (!extraId) continue;
+        const extraQty = ex.quantity !== undefined ? Number(ex.quantity) : qty;
+        const extraPrice = Number(ex.price || 0);
+        const lineExtraRev = round2(extraPrice * extraQty);
+        rowExtrasRevenue = round2(rowExtrasRevenue + lineExtraRev);
+
+        const prevEx = extrasMap.get(extraId);
+        if (prevEx) {
+          prevEx.total_quantity += extraQty;
+          prevEx.total_revenue = round2(prevEx.total_revenue + lineExtraRev);
+        } else {
+          extrasMap.set(extraId, {
+            extra_id: extraId,
+            extra_name: ex.name || extraId,
+            total_quantity: extraQty,
+            total_revenue: lineExtraRev
+          });
+        }
+      }
+
+      // Reducerile pe oferte se aplică doar la preparat, deci scădem extra-urile din item_price
+      const dishRevenue = round2(Math.max(0, Number(row.item_price || 0) - rowExtrasRevenue));
+      const prevDish = dishesMap.get(row.dish_id);
+      if (prevDish) {
+        prevDish.total_quantity += qty;
+        prevDish.total_revenue = round2(prevDish.total_revenue + dishRevenue);
+      } else {
+        dishesMap.set(row.dish_id, {
+          dish_id: row.dish_id,
+          dish_name: row.dish_name,
+          category: row.category,
+          total_quantity: qty,
+          total_revenue: dishRevenue
+        });
+      }
+    }
+
+    const topDishes = Array.from(dishesMap.values())
+      .sort((a, b) => (b.total_quantity - a.total_quantity) || (b.total_revenue - a.total_revenue) || a.dish_name.localeCompare(b.dish_name))
+      .slice(0, 10);
+
+    const topExtras = Array.from(extrasMap.values())
+      .sort((a, b) => (b.total_quantity - a.total_quantity) || (b.total_revenue - a.total_revenue) || a.extra_name.localeCompare(b.extra_name));
 
     const lowStock = this.db.prepare(`
       SELECT id, name, unit, current_stock, min_threshold
@@ -1963,12 +1885,13 @@ class RestaurantDB {
         unpaid_orders_count: Number(ordStats.unpaid_orders_count || 0)
       },
       top_dishes: topDishes,
+      top_extras: topExtras,
       low_stock_ingredients: lowStock
     };
   }
 
   /**
-   * Extrage istoricul complet (comenzi, plăți și rezultate Test A/B) pentru export / download.
+   * Extrage istoricul complet (comenzi și plăți) pentru export / download.
    */
   getExportHistoryData() {
     const orders = this.getOrders({ sort: 'desc', limit: 10000, offset: 0 });
@@ -1980,7 +1903,6 @@ class RestaurantDB {
       ...p,
       order_ids: JSON.parse(p.order_ids || '[]')
     }));
-    const abTesting = this.getAbResults('extras_upsell_v1');
     const totalRevenue = payments.reduce((sum, p) => sum + Number(p.total_amount || 0), 0);
 
     return {
@@ -1991,20 +1913,18 @@ class RestaurantDB {
         total_revenue: Number(totalRevenue.toFixed(2))
       },
       orders,
-      payments,
-      ab_testing: abTesting
+      payments
     };
   }
 
   /**
-   * Resetează exclusiv istoricul operațional (comenzi, plăți, evenimente A/B, sloturi) și eliberează mesele,
+   * Resetează exclusiv istoricul operațional (comenzi, plăți, rezervări stoc, sloturi) și eliberează mesele,
    * păstrând stocurile curente, rețetele și conturile de administrator.
    */
   resetOperationalHistory() {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.db.exec(`
-        DELETE FROM ab_events;
         DELETE FROM stock_reservations;
         DELETE FROM resource_slots;
         DELETE FROM order_items;
